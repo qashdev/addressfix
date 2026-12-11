@@ -25,6 +25,7 @@ async function runValidation(body) {
     regionCode,
     result: applyReputation(scored, rep),
     mock: !!raw._mock,
+    provider: raw._provider || (raw._mock ? 'mock' : 'google'),
   };
 }
 export { runValidation };
@@ -35,7 +36,7 @@ export { runValidation };
  */
 r.post('/v1/validate', requireApiKey, async (req, res) => {
   try {
-    const { input, regionCode, result, mock } = await runValidation(req.body);
+    const { input, regionCode, result, mock, provider } = await runValidation(req.body);
     const m = req.merchant;
 
     const [log] = await Promise.all([
@@ -47,7 +48,7 @@ r.post('/v1/validate', requireApiKey, async (req, res) => {
     ]);
     recordUsage(m.stripeCustomerId); // Stripe Billing meter (free during trial)
 
-    res.json({ ...result, validationId: log._id, mock });
+    res.json({ ...result, validationId: log._id, mock, provider });
   } catch (e) {
     res.status(e.status || 500).json({ error: e.message });
   }
@@ -101,8 +102,8 @@ r.post('/me/feedback/:id', requireUser, async (req, res) => {
 /* Public playground for the landing page — rate limited, not billed */
 r.post('/demo/validate', rateLimit({ windowMs: 60_000, limit: 15 }), async (req, res) => {
   try {
-    const { result, mock } = await runValidation(req.body);
-    res.json({ ...result, mock });
+    const { result, mock, provider } = await runValidation(req.body);
+    res.json({ ...result, mock, provider });
   } catch (e) {
     res.status(e.status || 500).json({ error: e.message });
   }

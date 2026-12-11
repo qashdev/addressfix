@@ -1,4 +1,5 @@
 import { config } from '../config.js';
+import { osmValidate } from './osm.js';
 
 const ENDPOINT = 'https://addressvalidation.googleapis.com/v1:validateAddress';
 
@@ -8,7 +9,10 @@ const ENDPOINT = 'https://addressvalidation.googleapis.com/v1:validateAddress';
  */
 export async function googleValidate(input) {
   const address = toPostalAddress(input);
-  if (!config.googleKey) return mockValidate(address);
+  // Provider: Google (if key) -> OpenStreetMap (free, default) -> mock (tests / offline)
+  if (!config.googleKey) {
+    return process.env.ADDRESS_PROVIDER === 'mock' ? mockValidate(address) : osmValidate(address);
+  }
 
   const res = await fetch(`${ENDPOINT}?key=${config.googleKey}`, {
     method: 'POST',

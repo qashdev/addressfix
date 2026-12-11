@@ -8,7 +8,7 @@
     "dev": "node --watch src/index.js",
     "start": "node src/index.js",
     "setup:stripe": "node scripts/setup-stripe.js",
-    "test": "node --test test/*.test.js"
+    "test": "ADDRESS_PROVIDER=mock node --test test/*.test.js"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",

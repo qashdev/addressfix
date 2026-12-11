@@ -1,0 +1,46 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { osmValidate } from '../src/lib/osm.js';
+import { scoreAddress } from '../src/lib/score.js';
+
+const baker = [{ osm_type: 'way', osm_id: 4256045, lat: '51.5237', lon: '-0.1585',
+  address: { road: 'Baker Street', suburb: 'Marylebone', city: 'London', state: 'England', postcode: 'NW1 6XE', country: 'United Kingdom', country_code: 'gb' } }];
+const downing = [{ osm_type: 'node', osm_id: 1, lat: '51.5', lon: '-0.12',
+  address: { house_number: '10', road: 'Downing Street', city: 'London', state: 'England', postcode: 'SW1A 2AA', country: 'United Kingdom' } }];
+
+function stub(responder) {
+  const calls = [];
+  globalThis.fetch = async (url) => { calls.push(decodeURIComponent(String(url))); return { ok: true, json: async () => responder(String(url)) }; };
+  return calls;
+}
+
+test('typo address: first query fails, looser query finds road -> corrected + confirm', async () => {
+  const calls = stub((u) => (decodeURIComponent(u).includes('stret') ? [] : baker));
+  const raw = await osmValidate({ addressLines: ['221b baker stret', 'london NW1 6XE'], regionCode: 'GB' });
+  const r = scoreAddress(raw);
+  assert.equal(raw._provider, 'osm');
+  assert.ok(calls.length >= 2);
+  assert.match(r.formattedAddress, /^221b Baker Street, London, England, NW1 6XE, United Kingdom$/);
+  assert.ok(r.corrections.some((c) => c.includes('Baker Street')));
+  assert.equal(r.decision, 'confirm');
+});
+
+test('exact house-level hit ships', async () => {
+  stub(() => downing);
+  const r = scoreAddress(await osmValidate({ addressLines: ['10 Downing Street, London SW1A 2AA'], regionCode: 'GB' }));
+  assert.equal(r.decision, 'ship');
+  assert.ok(r.score >= 85, String(r.score));
+});
+
+test('postcode conflict is suspicious', async () => {
+  stub(() => downing);
+  const r = scoreAddress(await osmValidate({ addressLines: ['10 Downing Street, London E1 6AN'], regionCode: 'GB' }));
+  assert.notEqual(r.decision, 'ship');
+  assert.ok(r.reasons.some((x) => /Postcode.*wrong/.test(x)));
+});
+
+test('nothing found -> fix', async () => {
+  stub(() => []);
+  const r = scoreAddress(await osmValidate({ addressLines: ['asdfgh qwerty'], regionCode: 'GB' }));
+  assert.equal(r.decision, 'fix');
+});

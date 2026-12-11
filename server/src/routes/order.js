@@ -51,7 +51,7 @@ async function release(id) {
 r.post('/demo/order', requireApiKey, async (req, res) => {
   try {
     const m = req.merchant;
-    const { input, regionCode, result, mock } = await runValidation(req.body);
+    const { input, regionCode, result, mock, provider } = await runValidation(req.body);
     const log = await Validation.create({
       merchantId: m._id, input, regionCode, placeId: reputationKey(result),
       formattedAddress: result.formattedAddress, score: result.score, decision: result.decision,
@@ -62,7 +62,7 @@ r.post('/demo/order', requireApiKey, async (req, res) => {
     let payment = await authorise(`Chai & Co order — ${result.formattedAddress || input}`);
     if (result.decision === 'ship') payment = await capture(payment.id);
 
-    res.json({ ...result, validationId: log._id, mock, payment: { ...payment, amount: AMOUNT, currency: 'gbp' } });
+    res.json({ ...result, validationId: log._id, mock, provider, payment: { ...payment, amount: AMOUNT, currency: 'gbp' } });
   } catch (e) {
     res.status(e.status || e.statusCode || 500).json({ error: e.message });
   }

@@ -1,0 +1,146 @@
+/**
+ * OpenStreetMap Nominatim provider — free, no API key.
+ * Returns a Google-Address-Validation-shaped `result` so scoreAddress() works unchanged.
+ * Usage policy: max 1 req/sec, identify with a User-Agent. We cache + serialize requests.
+ */
+const BASE = process.env.NOMINATIM_URL || 'https://nominatim.openstreetmap.org';
+const UA = 'AddressFix/1.0 (hackathon demo; contact: qasirkhan9852@gmail.com)';
+const cache = new Map();
+let queue = Promise.resolve();
+let last = 0;
+
+const norm = (s = '') => s.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]/g, '');
+
+function throttled(url) {
+  const run = async () => {
+    const wait = Math.max(0, 1100 - (Date.now() - last));
+    if (wait) await new Promise((r) => setTimeout(r, wait));
+    last = Date.now();
+    const res = await fetch(url, { headers: { 'User-Agent': UA, 'Accept-Language': 'en' } });
+    if (!res.ok) throw Object.assign(new Error(`OpenStreetMap error ${res.status}`), { status: 502 });
+    return res.json();
+  };
+  const p = queue.then(run, run);
+  queue = p.catch(() => {});
+  return p;
+}
+
+async function search(q, cc) {
+  const key = `${cc}|${q}`;
+  if (cache.has(key)) return cache.get(key);
+  const params = new URLSearchParams({ q, format: 'jsonv2', addressdetails: '1', limit: '1' });
+  if (cc) params.set('countrycodes', cc.toLowerCase());
+  const data = await throttled(`${BASE}/search?${params}`);
+  const hit = data?.[0] || null;
+  cache.set(key, hit);
+  if (cache.size > 500) cache.delete(cache.keys().next().value);
+  return hit;
+}
+
+const POSTCODE_RE = /\b([A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}|\d{5}(?:-\d{4})?|\d{6}|[A-Z]\d[A-Z]\s?\d[A-Z]\d|\d{4})\b/i;
+
+export async function osmValidate(address) {
+  const lines = address.addressLines || [];
+  const input = [...lines, address.locality, address.postalCode].filter(Boolean).join(', ');
+  const cc = address.regionCode;
+  const inputNumber = (lines[0] || '').match(/^\s*(\d+[a-z]?)\b/i)?.[1] || null;
+  const inputPostcode = input.match(POSTCODE_RE)?.[0] || null;
+
+  // Try progressively looser queries (OSM has no spell-correction)
+  const segments = input.split(',').map((s) => s.trim()).filter(Boolean);
+  const variants = [...new Set([
+    input,
+    inputPostcode && segments.length > 1 ? `${segments[0]}, ${inputPostcode}` : null,
+    segments.slice(0, 2).join(', '),
+    inputPostcode,
+    segments.slice(1).join(', '),
+  ].filter(Boolean))];
+
+  let hit = null;
+  for (const v of variants) {
+    hit = await search(v, cc);
+    if (hit) break;
+  }
+
+  if (!hit) {
+    return {
+      _provider: 'osm',
+      verdict: { validationGranularity: 'OTHER', addressComplete: false, possibleNextAction: 'FIX' },
+      address: {
+        formattedAddress: input,
+        addressComponents: [],
+        missingComponentTypes: ['street_number', 'route', 'postal_code'],
+        unresolvedTokens: segments.slice(0, 3),
+      },
+      geocode: null,
+    };
+  }
+
+  const a = hit.address || {};
+  const locality = a.city || a.town || a.village || a.hamlet || a.municipality || a.suburb || '';
+  const inNorm = norm(input);
+  const comps = [];
+  const add = (type, text, opts = {}) => {
+    if (!text) return;
+    const seen = inNorm.includes(norm(text));
+    comps.push({
+      componentType: type,
+      componentName: { text },
+      // A value OSM matched is real: confirmed. If the customer typed it differently, it's a correction.
+      confirmationLevel: opts.level || (seen || opts.corrected ? 'CONFIRMED' : 'UNCONFIRMED_BUT_PLAUSIBLE'),
+      ...(!seen && !opts.level && !opts.corrected && { inferred: true }),
+      ...(opts.corrected && { spellCorrected: true }),
+    });
+  };
+
+  // House number: OSM often lacks UK/IN house numbers -> keep the customer's, mark plausible
+  let granularity = 'OTHER';
+  if (a.house_number) {
+    add('street_number', a.house_number);
+    granularity = 'PREMISE';
+  } else if (inputNumber && a.road) {
+    add('street_number', inputNumber, { level: 'UNCONFIRMED_BUT_PLAUSIBLE' });
+    granularity = 'PREMISE_PROXIMITY';
+  } else if (a.road) granularity = 'ROUTE';
+  else if (locality) granularity = 'OTHER';
+
+  // Road: if the customer's text didn't contain it exactly -> it's a correction
+  if (a.road) add('route', a.road, { corrected: !inNorm.includes(norm(a.road)) });
+  add('locality', locality, { corrected: locality && !inNorm.includes(norm(locality)) });
+  add('administrative_area_level_1', a.state);
+
+  // Postcode: conflict with customer's postcode = suspicious
+  if (a.postcode) {
+    if (inputPostcode && norm(inputPostcode) !== norm(a.postcode)) {
+      add('postal_code', a.postcode, { level: 'UNCONFIRMED_AND_SUSPICIOUS' });
+    } else add('postal_code', a.postcode);
+  } else if (inputPostcode) {
+    add('postal_code', inputPostcode.toUpperCase(), { level: 'UNCONFIRMED_BUT_PLAUSIBLE' });
+  }
+  add('country', a.country);
+
+  const missing = [];
+  if (!a.house_number && !inputNumber) missing.push('street_number');
+  if (!a.road) missing.push('route');
+  if (!a.postcode && !inputPostcode) missing.push('postal_code');
+
+  const number = a.house_number || (a.road ? inputNumber : null);
+  const street = [number, a.road].filter(Boolean).join(' ');
+  const formatted = [street, locality, a.state && a.state !== locality ? a.state : null, a.postcode || inputPostcode?.toUpperCase(), a.country]
+    .filter(Boolean)
+    .join(', ');
+
+  return {
+    _provider: 'osm',
+    verdict: {
+      validationGranularity: granularity,
+      addressComplete: missing.length === 0,
+      possibleNextAction: missing.length ? 'FIX' : granularity === 'PREMISE' ? 'ACCEPT' : 'CONFIRM',
+    },
+    address: { formattedAddress: formatted, addressComponents: comps, missingComponentTypes: missing },
+    geocode: {
+      location: { latitude: Number(hit.lat), longitude: Number(hit.lon) },
+      placeId: `osm_${hit.osm_type}_${hit.osm_id}${number && !a.house_number ? '_' + norm(number) : ''}`,
+    },
+  };
+}

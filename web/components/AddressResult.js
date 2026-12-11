@@ -63,6 +63,7 @@ export default function AddressResult({ result, onAccept }) {
           <b>{result.history.failed}</b> failed · {result.history.merchants} merchant{result.history.merchants > 1 ? 's' : ''}
         </p>
       )}
+      {result.provider === "osm" && <p className="text-xs text-stone-400">Address data © OpenStreetMap contributors</p>}
       {result.mock &&<p className="text-xs text-amber-600">Mock mode — add GOOGLE_API_KEY on the server for live results.</p>}
       {onAccept && result.decision !== 'fix' && (
         <button className="btn" onClick={() => onAccept(result)}>Use this address</button>
