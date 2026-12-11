@@ -8,7 +8,7 @@ r.get('/admin/overview', requireAdmin, async (_req, res) => {
   const signups = await Merchant.find()
     .sort({ createdAt: -1 })
     .limit(100)
-    .select('email company status decision riskScore riskReasons signupIp deviceId cardFingerprint usageCount trialEnd createdAt')
+    .select('email company status decision riskScore riskReasons signupIp deviceId cardFingerprint usageCount trialEnd createdAt review abuser bankVerified')
     .lean();
 
   const [totals, validations] = await Promise.all([

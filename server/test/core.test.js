@@ -45,9 +45,10 @@ test('email aliases collapse to the same inbox', () => {
 
 test('TrialShield decisions', () => {
   assert.equal(computeRisk({ ipCount24h: 0 }).decision, 'trial');
-  assert.equal(computeRisk({ deviceReuse: true, ipCount24h: 0 }).decision, 'no_trial');
-  assert.equal(computeRisk({ disposable: true, ipCount24h: 2 }).decision, 'blocked');
-  assert.equal(computeRisk({ emailAlias: true, addressReuse: true, ipCount24h: 0 }).decision, 'blocked');
+  assert.equal(computeRisk({ deviceReuse: true, ipCount24h: 0 }).decision, 'verify');
+  assert.equal(computeRisk({ disposable: true, ipCount24h: 2 }).decision, 'verify');
+  assert.equal(computeRisk({ ipCount24h: 2 }).decision, 'trial'); // a shared office alone is fine
+  assert.ok(!JSON.stringify(computeRisk({ emailAlias: true, deviceReuse: true, ipCount24h: 0 })).match(/abus|fraud/i)); // never accusing
 });
 
 test('mock mode returns a google-shaped result', async () => {

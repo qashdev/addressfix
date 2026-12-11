@@ -55,14 +55,11 @@ r.post('/signup', async (req, res) => {
     riskReasons: risk.reasons,
     decision: risk.decision,
     trialEligible: risk.decision === 'trial',
-    status: risk.decision === 'blocked' ? 'blocked' : 'pending',
+    status: 'pending',
   });
 
-  if (risk.decision === 'blocked')
-    return res.status(403).json({ error: 'Signup blocked by TrialShield', risk });
-
   // Dev mode without Stripe: activate immediately so the demo still works
-  if (!stripeEnabled()) {
+  if (!stripeEnabled() && risk.decision === 'trial') {
     m.status = m.trialEligible ? 'trialing' : 'active';
     m.hadTrial = m.trialEligible;
     if (m.trialEligible) m.trialEnd = new Date(Date.now() + config.trialDays * 864e5);
@@ -93,6 +90,8 @@ r.get('/me', requireUser, async (req, res) => {
     decision: m.decision,
     riskScore: m.riskScore,
     riskReasons: m.riskReasons,
+    bankVerified: m.bankVerified,
+    review: m.review,
     usageCount: m.usageCount,
     recent,
   });

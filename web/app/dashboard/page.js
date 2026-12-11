@@ -71,9 +71,19 @@ export default function Dashboard() {
           <p className="text-xs text-stone-500">Metered in Stripe · free during trial</p>
         </div>
         <div className="card">
-          <p className="label">TrialShield risk</p>
-          <p className="text-3xl font-semibold">{me.riskScore}<span className="text-base text-stone-400">/100</span></p>
-          <p className="text-xs text-stone-500">{me.riskReasons?.join(' · ') || 'No risk signals'}</p>
+          <p className="label">Trial trust</p>
+          {me.bankVerified ? (
+            <p className="font-semibold text-emerald-700">✓ Verified by your bank</p>
+          ) : me.review?.status === 'pending' ? (
+            <p className="font-semibold text-amber-700">⏳ Review pending (within 24h)</p>
+          ) : me.review?.status === 'approved' ? (
+            <p className="font-semibold text-emerald-700">✓ Approved by our team</p>
+          ) : me.decision === 'verify' ? (
+            <Link href="/signup?verify_cancelled=1" className="font-semibold text-brand underline">Finish the quick check to unlock your free month →</Link>
+          ) : (
+            <p className="font-semibold text-emerald-700">✓ Trusted</p>
+          )}
+          <p className="mt-1 text-xs text-stone-500">Risk {me.riskScore}/100{me.riskReasons?.length ? ' · ' + me.riskReasons.join(' · ') : ''}</p>
         </div>
       </div>
 

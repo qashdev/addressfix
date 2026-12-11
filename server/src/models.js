@@ -23,7 +23,15 @@ const merchantSchema = new mongoose.Schema(
     hadTrial: { type: Boolean, default: false },
     riskScore: { type: Number, default: 0 },
     riskReasons: [String],
-    decision: { type: String, enum: ['trial', 'no_trial', 'blocked'] },
+    decision: { type: String, enum: ['trial', 'verify', 'no_trial', 'blocked'] },
+    // Verify-don't-block
+    bankVerified: { type: Boolean, default: false },
+    review: {
+      status: { type: String, enum: ['none', 'pending', 'approved', 'denied'], default: 'none' },
+      message: String,
+      at: Date,
+    },
+    abuser: { type: Boolean, default: false },
     signupIp: { type: String, index: true },
     deviceId: { type: String, index: true },
     billingPlaceId: { type: String, index: true },
@@ -62,6 +70,12 @@ const reputationSchema = new mongoose.Schema(
 );
 
 export const Reputation = mongoose.model('Reputation', reputationSchema);
+
+// Signals an admin approved as legitimately shared (office network, family device, shared building)
+export const Trust = mongoose.model(
+  'Trust',
+  new mongoose.Schema({ type: String, value: { type: String, index: true }, note: String }, { timestamps: true })
+);
 
 // Small key/value store (e.g. Stripe webhook secret created at boot)
 export const Setting = mongoose.model(
