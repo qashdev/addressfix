@@ -11,7 +11,7 @@ export function applyReputation(result, rep) {
 
   if (rep.failed > rep.delivered) {
     score = Math.max(0, score - 25 - Math.min(rep.failed - 1, 3) * 5);
-    reasons.unshift(`⚠ ${rep.failed} past deliveries to this address failed (seen by ${merchants} merchant${merchants > 1 ? 's' : ''})`);
+    reasons.unshift(`⚠ ${rep.failed} past ${rep.failed > 1 ? 'deliveries' : 'delivery'} to this address failed (seen by ${merchants} merchant${merchants > 1 ? 's' : ''})`);
     decision = score < 60 ? 'fix' : 'confirm';
   } else if (rep.delivered > 0) {
     score = Math.min(100, score + Math.min(rep.delivered * 2, 8));
