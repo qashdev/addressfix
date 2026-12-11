@@ -54,6 +54,7 @@ function mapPhoton(f) {
       house_number: p.housenumber,
       road: p.street || (p.type === 'street' ? p.name : undefined),
       area: area || undefined,
+      areaName: isArea ? p.name : undefined,
       building: p.type === 'house' && p.name && !p.housenumber ? p.name : undefined,
       sublocality: !isArea ? [p.locality, p.district].filter(Boolean).join(', ') || undefined : undefined,
       city: p.city || (['city', 'town', 'village'].includes(p.type) ? p.name : undefined) || p.county || (isArea ? p.state : p.district),
@@ -101,7 +102,7 @@ async function search(q, cc) {
 }
 
 // Fuzzy "did the customer mean this street?" check (handles typos like stret/streat, baker/bakr)
-const GENERIC = new Set(['street', 'st', 'road', 'rd', 'avenue', 'ave', 'lane', 'ln', 'drive', 'dr', 'way', 'place', 'pl', 'court', 'ct', 'close', 'square', 'sq', 'boulevard', 'blvd', 'the', 'north', 'south', 'east', 'west', 'nw', 'ne', 'sw', 'se', 'northwest', 'northeast', 'southwest', 'southeast', 'n', 's', 'e', 'w', 'marg', 'strasse', 'straße', 'rue', 'calle', 'via']);
+const GENERIC = new Set(['street', 'st', 'road', 'rd', 'avenue', 'ave', 'lane', 'ln', 'drive', 'dr', 'way', 'place', 'pl', 'court', 'ct', 'close', 'square', 'sq', 'boulevard', 'blvd', 'the', 'north', 'south', 'east', 'west', 'nw', 'ne', 'sw', 'se', 'northwest', 'northeast', 'southwest', 'southeast', 'n', 's', 'e', 'w', 'marg', 'layout', 'extension', 'extn', 'main', 'cross', 'strasse', 'straße', 'rue', 'calle', 'via']);
 function lev(a, b) {
   const dp = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]);
   for (let j = 1; j <= b.length; j++) dp[0][j] = j;
@@ -118,8 +119,22 @@ export function streetLooksTyped(road, input) {
   for (let i = 0; i < rw.length; i++)
     if (rw[i].length === 1 && /^(pocket|block|sector|phase|blk|pkt|tower|wing)$/.test(rw[i - 1] || rw[i + 1] || '') && !typed.includes(rw[i])) return false;
   const core = rw.filter((w) => !GENERIC.has(w) && !/^\d+$/.test(w));
-  if (!core.length) return true;
+  if (!core.length) return rw.some((w) => /[a-z]{3,}/.test(w)) && rw.every((w) => /^\d+$/.test(w) || typed.includes(w)); // "17" alone never matches
   return core.every((c) => typed.some((t) => t === c || (c.length >= 4 && 1 - lev(c, t) / Math.max(c.length, t.length) >= 0.7)));
+}
+
+// Address parts worth searching for: skip house numbers, floors and landmarks ("opposite Reliance Fresh")
+const NOISE = /^(?:#?\s*[a-z]?-?\d+[a-z]?(?:\/\d+)?|(?:\d+(?:st|nd|rd|th)?|ground|first|second|third|top)\s+floor|floor\s*\d+|(?:opp(?:osite)?|near|nr|behind|next to|beside|above|below|landmark)\b.*|(?:flat|house|h\.?\s*no|plot|unit|apt|door|shop)\b.*)$/i;
+function usefulVariants(segs, postcode, city) {
+  const useful = segs.map((x) => x.trim())
+    .filter((x, i) => /[a-z]{3,}/i.test(x) && !NOISE.test(segs[i].trim()) && !(city && norm(x) === norm(city)));
+  const tail = postcode || city;
+  if (!tail) return [];
+  const out = [];
+  for (let i = 0; i + 1 < useful.length && out.length < 3; i++) out.push(`${useful[i]}, ${useful[i + 1]}, ${tail}`);
+  for (const u of useful.slice(0, 6)) out.push(`${u}, ${tail}`);
+  if (postcode && city) for (const u of useful.slice(0, 3)) out.push(`${u}, ${city}`);
+  return out;
 }
 
 export function extractHouseNumber(text = '') {
@@ -176,9 +191,7 @@ export async function osmValidate(address) {
   const variants = [...new Set([
     input,
     withoutPostcode,
-    city && lineSegs[0] ? `${lineSegs[0]}, ${city}` : null,
-    city && lineSegs.length > 1 ? `${lineSegs[0]}, ${lineSegs[1]}, ${city}` : null,
-    city && lineSegs.length > 1 ? `${lineSegs[1]}, ${city}` : null,
+    ...usefulVariants(lineSegs, inputPostcode, city),
     inputPostcode && segments.length > 1 ? `${segments[0]}, ${inputPostcode}` : null,
     segments.slice(0, 2).join(', '),
     inputPostcode,
@@ -194,7 +207,7 @@ export async function osmValidate(address) {
       if (!inTypedArea(h, address.locality, inputPostcode, input)) continue; // MG Road in Vijayawada != MG Road in Gurugram
       const b = h.address?.building;
       if (b && streetLooksTyped(b, input)) { hit = h; break outer; }
-      const place = h.address?.road || h.address?.area;
+      const place = h.address?.road || h.address?.areaName || h.address?.area;
       if (!place || streetLooksTyped(place, input)) {
         hit = h;
         break outer;
@@ -241,7 +254,7 @@ export async function osmValidate(address) {
   let granularity = 'OTHER';
   const buildingMatched = a.building && streetLooksTyped(a.building, input);
   if (buildingMatched) {
-    add('premise', a.building, { level: 'CONFIRMED' });
+    add('premise', a.building, { corrected: !inNorm.includes(norm(a.building)) });
     if (inputNumber) add('street_number', inputNumber, { level: 'UNCONFIRMED_BUT_PLAUSIBLE' });
     granularity = 'PREMISE';
   } else if (a.house_number) {

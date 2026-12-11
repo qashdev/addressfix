@@ -16,6 +16,7 @@ export function adviseCustomer(result, typed = {}) {
   const issues = [];
 
   if (missing.includes('Street')) issues.push({ kind: 'error', text: "We couldn't find this street. Please check the spelling." });
+  if (building?.status === 'corrected') issues.push({ kind: 'fix', text: `Did you mean ${building.value}?` });
   if (road?.status === 'corrected') issues.push({ kind: 'fix', text: `Did you mean ${road.value}?` });
   if (road?.status === 'suspicious')
     issues.push({ kind: 'error', text: `We couldn't find this street${city?.value ? ' in ' + city.value : ''}. Please check the spelling.` });
@@ -30,17 +31,19 @@ export function adviseCustomer(result, typed = {}) {
     issues.push({ kind: 'warn', text: 'Deliveries to this address have failed before. Please double-check the flat or house number.' });
   if (!issues.length && result.score < 85) issues.push({ kind: 'tip', text: 'We could only partly confirm this address. Please check it before paying.' });
 
-  // One-click suggestion (only when we actually know a better version)
+  // One-click suggestion: fix only the wrong words inside what the customer typed. Never drop their details.
   let suggested = null;
-  const place = building ? null : road || area;
-  if (place && place.status !== 'suspicious') {
-    const s = {
-      line1: road ? [num?.value, road.value].filter(Boolean).join(' ') : [num?.value, area.value].filter(Boolean).join(', '),
-      city: city?.value || typed.city || '',
-      postcode: pc?.value || typed.postcode || '',
-    };
-    const changed = norm(s.line1) !== norm(typed.line1) || norm(s.postcode) !== norm(typed.postcode) || norm(s.city) !== norm(typed.city);
-    if (changed) suggested = s;
+  const fixes = [];
+  let line1 = typed.line1 || '';
+  for (const c of [road, area, building]) {
+    if (c?.status !== 'corrected') continue;
+    const fixed = replaceFuzzy(line1, c.value);
+    if (fixed && fixed !== line1) { line1 = fixed; fixes.push(c.value); }
+  }
+  const newPostcode = pc?.status === 'suspicious' ? pc.value : typed.postcode || '';
+  const newCity = city?.status === 'corrected' ? city.value : typed.city || '';
+  if (fixes.length || norm(newPostcode) !== norm(typed.postcode) || norm(newCity) !== norm(typed.city)) {
+    suggested = { line1, city: newCity, postcode: newPostcode };
   }
 
   const hasError = issues.some((i) => i.kind === 'error') || road?.status === 'suspicious' || area?.status === 'suspicious';
@@ -53,4 +56,34 @@ export function adviseCustomer(result, typed = {}) {
   }[level];
 
   return { level, headline, issues, suggested };
+}
+
+/* Replace the words the customer misspelled with the corrected name, in place.
+   "221b baker stret, Marylebone" + "Baker Street" -> "221b Baker Street, Marylebone". Returns null if not found. */
+const sim = (a, b) => {
+  a = norm(a); b = norm(b);
+  if (!a || !b) return 0;
+  const dp = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]);
+  for (let j = 1; j <= b.length; j++) dp[0][j] = j;
+  for (let i = 1; i <= a.length; i++)
+    for (let j = 1; j <= b.length; j++)
+      dp[i][j] = Math.min(dp[i - 1][j] + 1, dp[i][j - 1] + 1, dp[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+  return 1 - dp[a.length][b.length] / Math.max(a.length, b.length);
+};
+export function replaceFuzzy(text, value) {
+  const tokens = text.split(/(\s+)/); // keep spacing
+  const idx = tokens.map((t, i) => (/\S/.test(t) ? i : -1)).filter((i) => i >= 0);
+  const target = value.split(/\s+/).length;
+  let best = null;
+  for (const n of [target, target - 1, target + 1].filter((n) => n > 0)) {
+    for (let s = 0; s + n <= idx.length; s++) {
+      const words = idx.slice(s, s + n).map((i) => tokens[i]);
+      const phrase = words.join(' ').replace(/[,.;]+$/, '');
+      const score = sim(phrase, value);
+      if (score >= 0.6 && (!best || score > best.score)) best = { s, n, score, trail: (words.at(-1).match(/[,.;]+$/) || [''])[0] };
+    }
+  }
+  if (!best) return null;
+  const first = idx[best.s], last = idx[best.s + best.n - 1];
+  return [...tokens.slice(0, first), value + best.trail, ...tokens.slice(last + 1)].join('');
 }

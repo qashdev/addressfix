@@ -148,3 +148,24 @@ test('India venue: MG Road in another city is rejected; Platina Tower building i
   assert.match(r.formattedAddress, /122001/);
   assert.equal(a.level, 'good', JSON.stringify(a.issues) + r.score);
 });
+test('Bangalore: long address never collapses to "17, 17"; matches BTM 1st Stage; no lossy suggestion', async () => {
+  const f = (props) => ({ geometry: { coordinates: [77.6, 12.9] }, properties: { osm_type: 'N', osm_id: 7, country: 'India', countrycode: 'IN', ...props } });
+  const seventeen = f({ osm_key: 'landuse', osm_value: 'residential', type: 'locality', name: '17', city: 'Chogondahalli', state: 'Karnataka' });
+  const btm = f({ osm_value: 'quarter', type: 'locality', name: 'BTM Layout 1st Stage', district: 'New Tavarekere', city: 'Bengaluru', state: 'Karnataka', postcode: '560029' });
+  globalThis.fetch = async (url) => { const q = decodeURIComponent(String(url)).replace(/\+/g, " ");
+    return { ok: true, json: async () => ({ features: /BTM 1st Stage, 560029/.test(q) ? [btm] : /q=17/.test(q) ? [seventeen] : [] }) }; };
+  const line1 = '17, 2nd Floor, 100 Feet Ring Road, opposite Reliance Fresh, KEB Colony, New Gurappana Palya, BTM 1st Stage,';
+  const r = scoreAddress(await osmValidate({ addressLines: [line1], locality: 'Karnataka', postalCode: '560029', regionCode: 'IN' }));
+  const a = adviseCustomer(r, { line1, city: 'Karnataka', postcode: '560029' });
+  assert.match(r.formattedAddress, /BTM Layout 1st Stage/);
+  assert.doesNotMatch(r.formattedAddress, /^17, 17/);
+  assert.equal(a.suggested, null);
+  assert.notEqual(a.level, 'risky');
+});
+test('suggestion keeps the customer details and only fixes the typo', async () => {
+  stub(() => baker);
+  const line1 = '221b baker stret, Flat 2, near the park';
+  const r = scoreAddress(await osmValidate({ addressLines: [line1], locality: 'london', postalCode: 'NW1 6XE', regionCode: 'GB' }));
+  const a = adviseCustomer(r, { line1, city: 'london', postcode: 'NW1 6XE' });
+  assert.equal(a.suggested.line1, '221b Baker Street, Flat 2, near the park');
+});
