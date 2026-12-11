@@ -135,3 +135,16 @@ test('India: picks Pocket K (not Pocket N) and keeps the typed city Delhi', asyn
   assert.ok(!a.issues.some((i) => /South East/.test(i.text)), JSON.stringify(a.issues));
   assert.equal(a.level, 'good');
 });
+test('India venue: MG Road in another city is rejected; Platina Tower building in Gurugram is matched', async () => {
+  const f = (props) => ({ geometry: { coordinates: [77.08, 28.48] }, properties: { osm_type: 'N', osm_id: props.name?.length || 1, country: 'India', countrycode: 'IN', ...props } });
+  const vijayawada = f({ type: 'street', name: 'MG Road', city: 'Vijayawada', state: 'Andhra Pradesh', postcode: '520001' });
+  const platina = f({ osm_key: 'building', type: 'house', name: 'Platina Tower', street: 'Link to Faridabad Road', locality: 'DLF Phase 1', district: 'Sector 28', county: 'Gurugram', state: 'Haryana', postcode: '122002' });
+  globalThis.fetch = async (url) => ({ ok: true, json: async () => ({ features: /Platina/i.test(decodeURIComponent(String(url))) && /Gurugram/.test(decodeURIComponent(String(url))) && !/Bristol/.test(decodeURIComponent(String(url))) ? [platina] : [vijayawada] }) });
+  const addr = { addressLines: ['Platina Tower, MG Road', 'Bristol Chowk, Near Sikandarpur Metro Station, Sector 28'], locality: 'Gurugram', postalCode: '122001', regionCode: 'IN' };
+  const r = scoreAddress(await osmValidate(addr));
+  const a = adviseCustomer(r, { line1: addr.addressLines[0], city: 'Gurugram', postcode: '122001' });
+  assert.doesNotMatch(r.formattedAddress, /Vijayawada/);
+  assert.match(r.formattedAddress, /Platina Tower/);
+  assert.match(r.formattedAddress, /122001/);
+  assert.equal(a.level, 'good', JSON.stringify(a.issues) + r.score);
+});

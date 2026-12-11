@@ -9,6 +9,7 @@ export function adviseCustomer(result, typed = {}) {
   const num = comp('street_number');
   const road = comp('route');
   const area = comp('sublocality_level_1');
+  const building = comp('premise');
   const city = comp('locality') || comp('postal_town');
   const pc = comp('postal_code');
   const missing = result.missing || [];
@@ -31,7 +32,7 @@ export function adviseCustomer(result, typed = {}) {
 
   // One-click suggestion (only when we actually know a better version)
   let suggested = null;
-  const place = road || area;
+  const place = building ? null : road || area;
   if (place && place.status !== 'suspicious') {
     const s = {
       line1: road ? [num?.value, road.value].filter(Boolean).join(' ') : [num?.value, area.value].filter(Boolean).join(', '),
