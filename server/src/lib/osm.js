@@ -38,8 +38,10 @@ async function photonSearch(q, cc) {
   }
   const data = await res.json();
   const feats = (data?.features || []).filter((f) => !cc || f.properties?.countrycode?.toUpperCase() === cc.toUpperCase());
-  const f = feats[0];
-  if (!f) return null;
+  return feats.map(mapPhoton);
+}
+
+function mapPhoton(f) {
   const p = f.properties;
   const isArea = ['locality', 'district', 'neighbourhood', 'suburb'].includes(p.type) || ['city_block', 'neighbourhood', 'quarter', 'suburb', 'residential'].includes(p.osm_value);
   const area = isArea ? [p.name, p.district !== p.name ? p.district : null].filter(Boolean).join(', ') : p.street ? null : p.district || p.locality;
@@ -62,6 +64,9 @@ async function photonSearch(q, cc) {
 }
 
 async function nominatimSearch(q, cc) {
+  return [await nominatimOne(q, cc)].filter(Boolean);
+}
+async function nominatimOne(q, cc) {
   const params = new URLSearchParams({ q, format: 'jsonv2', addressdetails: '1', limit: '1' });
   if (cc) params.set('countrycodes', cc.toLowerCase());
   const data = await throttled(`${BASE}/search?${params}`);
@@ -104,9 +109,13 @@ function lev(a, b) {
 }
 const words = (s) => s.toLowerCase().normalize('NFKD').replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter(Boolean);
 export function streetLooksTyped(road, input) {
-  const core = words(road).filter((w) => !GENERIC.has(w) && !/^\d+$/.test(w));
-  if (!core.length) return true;
   const typed = words(input);
+  // block / pocket / sector letters: "Pocket K" must not match "k-pocket ... Pocket N"
+  const rw = words(road);
+  for (let i = 0; i < rw.length; i++)
+    if (rw[i].length === 1 && /^(pocket|block|sector|phase|blk|pkt|tower|wing)$/.test(rw[i - 1] || rw[i + 1] || '') && !typed.includes(rw[i])) return false;
+  const core = rw.filter((w) => !GENERIC.has(w) && !/^\d+$/.test(w));
+  if (!core.length) return true;
   return core.every((c) => typed.some((t) => t === c || (c.length >= 4 && 1 - lev(c, t) / Math.max(c.length, t.length) >= 0.7)));
 }
 
@@ -151,15 +160,15 @@ export async function osmValidate(address) {
   // a different street that merely shares the postcode is not a "correction".
   let hit = null;
   let fallback = null;
-  for (const v of variants) {
-    const h = await search(v, cc);
-    if (!h) continue;
-    const place = h.address?.road || h.address?.area;
-    if (!place || streetLooksTyped(place, input)) {
-      hit = h;
-      break;
+  outer: for (const v of variants) {
+    for (const h of (await search(v, cc)) || []) {
+      const place = h.address?.road || h.address?.area;
+      if (!place || streetLooksTyped(place, input)) {
+        hit = h;
+        break outer;
+      }
+      fallback ||= h;
     }
-    fallback ||= h;
   }
   const streetMismatch = !hit && !!fallback;
   hit ||= fallback;
@@ -179,8 +188,9 @@ export async function osmValidate(address) {
   }
 
   const a = hit.address || {};
-  const locality = a.city || a.town || a.village || a.hamlet || a.municipality || a.suburb || '';
   const inNorm = norm(input);
+  let locality = a.city || a.town || a.village || a.hamlet || a.municipality || a.suburb || '';
+  if (locality && !inNorm.includes(norm(locality)) && a.state && inNorm.includes(norm(a.state))) locality = a.state;
   const comps = [];
   const add = (type, text, opts = {}) => {
     if (!text) return;

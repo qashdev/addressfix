@@ -125,3 +125,13 @@ test('India: gibberish locality is not matched to a random area', async () => {
   const r = scoreAddress(await osmValidate({ addressLines: ['zzqx qwrty 12'], locality: 'delhi', postalCode: '110076', regionCode: 'IN' }));
   assert.ok(r.score < 60, `score ${r.score}`);
 });
+test('India: picks Pocket K (not Pocket N) and keeps the typed city Delhi', async () => {
+  const mk = (name) => ({ geometry: { coordinates: [77.29, 28.53] }, properties: { osm_type: 'W', osm_id: name.length, type: 'locality', osm_value: 'city_block',
+    name, district: 'Sarita Vihar', county: 'South East Delhi', state: 'Delhi', country: 'India', countrycode: 'IN' } });
+  stubRaw([mk('Pocket N'), mk('Pocket K')]);
+  const r = scoreAddress(await osmValidate({ addressLines: ['sarita vihar k-pocket, Delhi house no.83'], locality: 'delhi', postalCode: '110076', regionCode: 'IN' }));
+  const a = adviseCustomer(r, { line1: 'sarita vihar k-pocket, Delhi house no.83', city: 'delhi', postcode: '110076' });
+  assert.match(r.formattedAddress, /^83, Pocket K, Sarita Vihar, Delhi/);
+  assert.ok(!a.issues.some((i) => /South East/.test(i.text)), JSON.stringify(a.issues));
+  assert.equal(a.level, 'good');
+});
