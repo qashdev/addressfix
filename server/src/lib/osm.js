@@ -213,13 +213,15 @@ export async function osmValidate(address) {
   outer: for (const v of variants) {
     for (const h of (await search(v, cc)) || []) {
       if (!inTypedArea(h, address.locality, inputPostcode, input)) continue; // MG Road in Vijayawada != MG Road in Gurugram
+      // compare names against what's in the address lines (not the City field: "Gurugram Road" != "Gurugram")
       const b = h.address?.building;
       const place = h.address?.road || h.address?.areaName || h.address?.area;
-      const ok = (b && streetLooksTyped(b, input)) || !place || streetLooksTyped(place, input);
+      const bOk = b && streetLooksTyped(b, linesText || input);
+      const ok = bOk || !place || streetLooksTyped(place, linesText || input);
       if (!ok) { fallback ||= h; continue; }
-      const rank = pcRank(h);
+      const rank = pcRank(h) + (bOk ? 4 : 0); // a matched building beats a same-pincode road
       if (rank > bestRank) { hit = h; bestRank = rank; }
-      if (rank === 3 || (!inputPostcode && hit)) break outer;
+      if (rank >= 5 || (rank === 3 && !bOk) || (!inputPostcode && hit)) break outer;
     }
   }
   const streetMismatch = !hit && !!fallback;

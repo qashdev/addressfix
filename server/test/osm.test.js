@@ -184,3 +184,13 @@ test('Bangalore: prefers the candidate in the typed pincode (BTM 560029) over 10
   assert.equal(a.suggested, null, JSON.stringify(a.suggested));
   assert.equal(a.level, 'good', JSON.stringify(a.issues) + r.score);
 });
+test('venue: Platina Tower building (122002) beats "Gurugram Road" (122001) that only matches the city', async () => {
+  const f = (props) => ({ geometry: { coordinates: [77.08, 28.48] }, properties: { osm_type: 'N', osm_id: 3, country: 'India', countrycode: 'IN', ...props } });
+  const gRoad = f({ type: 'street', name: 'Gurugram Road', city: 'Gurugram', state: 'Haryana', postcode: '122001' });
+  const platina = f({ osm_key: 'building', type: 'house', name: 'Platina Tower', street: 'Link to Faridabad Road', locality: 'DLF Phase 1', district: 'Sector 28', county: 'Gurugram', state: 'Haryana', postcode: '122002' });
+  globalThis.fetch = async (url) => { const q = decodeURIComponent(String(url)).replace(/\+/g, ' ');
+    return { ok: true, json: async () => ({ features: /Platina Tower, Gurugram|Platina Tower, 122001/.test(q) ? [gRoad, platina] : [gRoad] }) }; };
+  const addr = { addressLines: ['Platina Tower, MG Road', 'Bristol Chowk, Near Sikandarpur Metro Station, Sector 28'], locality: 'Gurugram', postalCode: '122001', regionCode: 'IN' };
+  const r = scoreAddress(await osmValidate(addr));
+  assert.match(r.formattedAddress, /Platina Tower/);
+});
