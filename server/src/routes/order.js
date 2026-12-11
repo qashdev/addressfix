@@ -91,4 +91,5 @@ r.post('/demo/order/:id/release', requireApiKey, async (req, res) => {
   catch (e) { res.status(400).json({ error: e.message }); }
 });
 
+export { authorise, capture, release, AMOUNT, fake };
 export default r;

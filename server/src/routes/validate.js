@@ -5,6 +5,8 @@ import { scoreAddress, applyReputation, reputationKey } from '../lib/score.js';
 import { recordUsage } from '../lib/stripe.js';
 import { Merchant, Validation, Reputation } from '../models.js';
 import { requireApiKey, requireUser } from '../middleware.js';
+import { chargeCheck } from '../lib/billing.js';
+import { adviseCustomer } from '../lib/suggest.js';
 
 const r = Router();
 
@@ -39,16 +41,20 @@ r.post('/v1/validate', requireApiKey, async (req, res) => {
     const { input, regionCode, result, mock, provider } = await runValidation(req.body);
     const m = req.merchant;
 
+    const billing = await chargeCheck(m);
+    const advice = adviseCustomer(result, {});
     const [log] = await Promise.all([
       Validation.create({
         merchantId: m._id, input, regionCode, placeId: reputationKey(result),
         formattedAddress: result.formattedAddress, score: result.score, decision: result.decision,
+        chargedCents: billing.chargedCents, balanceAfterCents: billing.balanceCents, billingNote: billing.note,
+        level: advice.level, issues: advice.issues.map((i) => i.text), source: 'api',
       }),
       Merchant.updateOne({ _id: m._id }, { $inc: { usageCount: 1 } }),
     ]);
     recordUsage(m.stripeCustomerId); // Stripe Billing meter (free during trial)
 
-    res.json({ ...result, validationId: log._id, mock, provider });
+    res.json({ ...result, advice, billing, validationId: log._id, mock, provider });
   } catch (e) {
     res.status(e.status || 500).json({ error: e.message });
   }

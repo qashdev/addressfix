@@ -86,3 +86,20 @@ test('US: house number is not a postcode; NW matches Northwest', async () => {
   assert.match(r.formattedAddress, /^1600 Pennsylvania Avenue Northwest/);
   assert.ok(!r.corrections.some((c) => /Country|State/.test(c)));
 });
+
+import { adviseCustomer } from '../src/lib/suggest.js';
+test('customer advice: suggests corrected street with one-click fix', async () => {
+  stub(() => baker);
+  const r = scoreAddress(await osmValidate({ addressLines: ['221b baker stret'], locality: 'london', postalCode: 'NW1 6XE', regionCode: 'GB' }));
+  const a = adviseCustomer(r, { line1: '221b baker stret', city: 'london', postcode: 'NW1 6XE' });
+  assert.ok(a.issues.some((i) => /Did you mean Baker Street/.test(i.text)));
+  assert.equal(a.suggested.line1, '221b Baker Street');
+});
+test('customer advice: gibberish street is flagged, no fake suggestion', async () => {
+  stub(() => baker);
+  const r = scoreAddress(await osmValidate({ addressLines: ['221b bjhfgyr stret'], locality: 'london', postalCode: 'NW1 6XE', regionCode: 'GB' }));
+  const a = adviseCustomer(r, { line1: '221b bjhfgyr stret', city: 'london', postcode: 'NW1 6XE' });
+  assert.equal(a.level, 'risky');
+  assert.ok(a.issues.some((i) => /couldn't find this street/.test(i.text)));
+  assert.equal(a.suggested, null);
+});

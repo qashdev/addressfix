@@ -39,6 +39,8 @@ const merchantSchema = new mongoose.Schema(
     cardFingerprint: { type: String, index: true },
 
     usageCount: { type: Number, default: 0 },
+    creditCents: { type: Number, default: 0 },
+    isDemo: { type: Boolean, default: false },
   },
   { timestamps: true }
 );
@@ -53,6 +55,15 @@ const validationSchema = new mongoose.Schema(
     decision: String,
     placeId: String,
     outcome: { type: String, enum: ['delivered', 'failed', null], default: null },
+    // billing + customer-facing advice (store owner console)
+    chargedCents: { type: Number, default: 0 },
+    balanceAfterCents: Number,
+    billingNote: String,
+    level: String,
+    issues: [String],
+    suggested: String,
+    customerName: String,
+    source: String,
   },
   { timestamps: true }
 );
