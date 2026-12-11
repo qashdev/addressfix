@@ -4,23 +4,28 @@ import { Merchant, Validation } from '../models.js';
 import { runValidation } from './validate.js';
 import { reputationKey } from '../lib/score.js';
 import { adviseCustomer } from '../lib/suggest.js';
-import { chargeCheck, UNIT_CENTS } from '../lib/billing.js';
+import { chargeCheck, ensureTestCredit, buildLedger, TEST_CREDIT_CENTS } from '../lib/billing.js';
 import { recordUsage, stripe } from '../lib/stripe.js';
-import { getDemoMerchant, grantCredit, DEMO_CREDIT_CENTS } from '../lib/demoMerchant.js';
+import { getDemoMerchant, grantCredit } from '../lib/demoMerchant.js';
+import { optionalUser, requireUser } from '../middleware.js';
 import { authorise, capture, release, AMOUNT, fake } from './order.js';
 
 /**
- * Public demo storefront ("Chai & Co") — no login needed.
- * Customer side: live address check with friendly suggestions.
- * Owner side: live ledger of every API call, price, and prepaid balance.
+ * Demo storefront ("Chai & Co").
+ * Logged in  -> runs on YOUR account: checks are charged to your balance and show up live in your Dashboard.
+ * Logged out -> runs on a shared public demo account.
  */
 const r = Router();
 const limit = rateLimit({ windowMs: 60_000, limit: 60, message: { error: 'Too many checks in a minute. Wait a few seconds and try again.' } });
-const AVG_FAILED_DELIVERY_CENTS = 1720; // $17.20 average cost of a failed delivery
+
+async function storeMerchant(req) {
+  const user = await optionalUser(req);
+  return user ? { m: await ensureTestCredit(user), own: true } : { m: await getDemoMerchant(), own: false };
+}
 
 r.post('/demo/store/check', limit, async (req, res) => {
   try {
-    const m = await getDemoMerchant();
+    const { m, own } = await storeMerchant(req);
     const { name, line1, line2, city, postcode, regionCode } = req.body || {};
     if (!line1) return res.status(400).json({ error: 'Enter at least the first address line' });
 
@@ -44,81 +49,68 @@ r.post('/demo/store/check', limit, async (req, res) => {
     await Merchant.updateOne({ _id: m._id }, { $inc: { usageCount: 1 } });
     recordUsage(m.stripeCustomerId);
 
-    res.json({ ...result, advice, billing, validationId: log._id, provider });
+    res.json({ ...result, advice, billing, validationId: log._id, provider, account: { own, store: m.company } });
   } catch (e) {
     res.status(e.status || 500).json({ error: e.message });
   }
 });
 
-r.get('/demo/store/ledger', async (_req, res) => {
-  const m = await getDemoMerchant();
-  const [rows, agg] = await Promise.all([
-    Validation.find({ merchantId: m._id }).sort({ createdAt: -1 }).limit(25).lean(),
-    Validation.aggregate([
-      { $match: { merchantId: m._id } },
-      {
-        $group: {
-          _id: null,
-          checks: { $sum: 1 },
-          spentCents: { $sum: '$chargedCents' },
-          risky: { $sum: { $cond: [{ $in: ['$level', ['check', 'risky']] }, 1, 0] } },
-        },
-      },
-    ]),
-  ]);
-  const t = agg[0] || { checks: 0, spentCents: 0, risky: 0 };
-  res.json({
-    store: m.company,
-    unitCents: UNIT_CENTS,
-    balanceCents: m.creditCents,
-    totals: { ...t, savedCents: t.risky * AVG_FAILED_DELIVERY_CENTS },
-    rows: rows.map((v) => ({
-      id: v._id, at: v.createdAt, customer: v.customerName, typed: v.input, suggested: v.suggested,
-      formatted: v.formattedAddress, score: v.score, level: v.level, issues: v.issues,
-      chargedCents: v.chargedCents, balanceAfterCents: v.balanceAfterCents, note: v.billingNote, source: v.source,
-    })),
-  });
-});
+/* Public demo account ledger (logged-out visitors) */
+r.get('/demo/store/ledger', async (_req, res) => res.json(await buildLedger(await getDemoMerchant())));
 
-r.post('/demo/store/topup', async (_req, res) => {
-  const m = await getDemoMerchant();
-  const add = Math.max(0, DEMO_CREDIT_CENTS - (m.creditCents || 0));
-  m.creditCents = DEMO_CREDIT_CENTS;
-  await m.save();
+/* Logged-in merchant: live API calls for the Dashboard */
+r.get('/me/ledger', requireUser, async (req, res) => res.json(await buildLedger(await ensureTestCredit(req.merchant))));
+
+/* Reset test balance to $50 (test mode only) */
+async function topup(m) {
+  const add = Math.max(0, TEST_CREDIT_CENTS - (m.creditCents || 0));
+  await Merchant.updateOne({ _id: m._id }, { $set: { creditCents: TEST_CREDIT_CENTS } });
   if (add) grantCredit(m, add);
-  res.json({ ok: true, balanceCents: m.creditCents });
-});
+  return { ok: true, balanceCents: TEST_CREDIT_CENTS };
+}
+r.post('/me/topup', requireUser, async (req, res) => res.json(await topup(req.merchant)));
+r.post('/demo/store/topup', async (_req, res) => res.json(await topup(await getDemoMerchant())));
 
-/* Place the order: card authorised (3-D Secure), captured if the address looks good, otherwise held for the owner */
+/* Place the order: card authorised (3-D Secure); captured if the address looks good, otherwise held for the owner */
 r.post('/demo/store/order', limit, async (req, res) => {
   try {
-    const v = await Validation.findById(req.body.validationId).lean();
+    const v = await Validation.findById(req.body.validationId);
     if (!v) return res.status(400).json({ error: 'Check the address first' });
     let payment = await authorise(`Chai & Co order — ${v.formattedAddress || v.input}`, req.body.name, v.regionCode);
     if (v.level === 'good' && payment.status === 'requires_capture') payment = await capture(payment.id);
+    v.order = { id: payment.id, status: payment.status, amount: AMOUNT, currency: 'gbp' };
+    await v.save();
     res.json({ payment: { ...payment, amount: AMOUNT, currency: 'gbp' }, level: v.level });
   } catch (e) {
     res.status(e.status || e.statusCode || 500).json({ error: e.message });
   }
 });
 
+const syncOrder = (id, status) => Validation.updateOne({ 'order.id': id }, { $set: { 'order.status': status } });
+
+async function checkOwnOrder(id) {
+  if (!stripe || id.startsWith('pi_sim_')) return;
+  const pi = await stripe.paymentIntents.retrieve(id);
+  if (!String(pi.description || '').startsWith('Chai & Co order')) throw Object.assign(new Error('Not found'), { status: 404 });
+  return pi;
+}
+
 r.get('/demo/store/order/:id', async (req, res) => {
   try {
-    if (!stripe || req.params.id.startsWith('pi_sim_')) return res.json({ id: req.params.id, status: fake.get(req.params.id) || 'requires_capture', simulated: true });
-    const pi = await stripe.paymentIntents.retrieve(req.params.id);
-    if (!String(pi.description || '').startsWith('Chai & Co order')) return res.status(404).json({ error: 'Not found' });
-    res.json({ id: pi.id, status: pi.status });
-  } catch (e) { res.status(400).json({ error: e.message }); }
+    const pi = await checkOwnOrder(req.params.id);
+    const status = pi ? pi.status : fake.get(req.params.id) || 'requires_capture';
+    await syncOrder(req.params.id, status);
+    res.json({ id: req.params.id, status });
+  } catch (e) { res.status(e.status || 400).json({ error: e.message }); }
 });
 
 r.post('/demo/store/order/:id/:action(capture|release)', async (req, res) => {
   try {
-    if (stripe && !req.params.id.startsWith('pi_sim_')) {
-      const pi = await stripe.paymentIntents.retrieve(req.params.id);
-      if (!String(pi.description || '').startsWith('Chai & Co order')) return res.status(404).json({ error: 'Not found' });
-    }
-    res.json(req.params.action === 'capture' ? await capture(req.params.id) : await release(req.params.id));
-  } catch (e) { res.status(400).json({ error: e.message }); }
+    await checkOwnOrder(req.params.id);
+    const p = req.params.action === 'capture' ? await capture(req.params.id) : await release(req.params.id);
+    await syncOrder(req.params.id, p.status);
+    res.json(p);
+  } catch (e) { res.status(e.status || 400).json({ error: e.message }); }
 });
 
 export default r;

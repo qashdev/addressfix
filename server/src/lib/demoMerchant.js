@@ -21,6 +21,7 @@ export async function getDemoMerchant() {
       decision: 'trial',
       isDemo: true,
       creditCents: DEMO_CREDIT_CENTS,
+      testCreditGranted: true,
     });
   }
   if (stripe && !m.stripeCustomerId) {

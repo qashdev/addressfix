@@ -41,6 +41,7 @@ const merchantSchema = new mongoose.Schema(
     usageCount: { type: Number, default: 0 },
     creditCents: { type: Number, default: 0 },
     isDemo: { type: Boolean, default: false },
+    testCreditGranted: { type: Boolean, default: false },
   },
   { timestamps: true }
 );
@@ -64,6 +65,7 @@ const validationSchema = new mongoose.Schema(
     suggested: String,
     customerName: String,
     source: String,
+    order: { id: String, status: String, amount: Number, currency: String },
   },
   { timestamps: true }
 );

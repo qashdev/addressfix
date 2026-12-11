@@ -34,3 +34,15 @@ export const signToken = (m) => jwt.sign({ id: m._id }, config.jwtSecret, { expi
 
 export const clientIp = (req) =>
   (req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.socket.remoteAddress || '';
+
+/** Logged-in merchant if a valid token is sent, otherwise null (no 401). */
+export async function optionalUser(req) {
+  try {
+    const token = (req.headers.authorization || '').replace(/^Bearer /, '');
+    if (!token) return null;
+    const { id } = jwt.verify(token, config.jwtSecret);
+    return await Merchant.findById(id);
+  } catch {
+    return null;
+  }
+}

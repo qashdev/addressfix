@@ -1,14 +1,11 @@
 'use client';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { api, API } from '../../lib/api';
+import Link from 'next/link';
+import { api, getToken } from '../../lib/api';
+import { LEVEL, money } from '../../components/LiveCalls';
 import { COUNTRIES } from '../../components/AddressForm';
 import { ScoreRing } from '../../components/AddressResult';
 
-const LEVEL = {
-  good: { box: 'border-emerald-300 bg-emerald-50', ring: '#059669', pill: 'bg-emerald-100 text-emerald-800', label: 'Looks good' },
-  check: { box: 'border-amber-300 bg-amber-50', ring: '#d97706', pill: 'bg-amber-100 text-amber-800', label: 'Check' },
-  risky: { box: 'border-rose-300 bg-rose-50', ring: '#e11d48', pill: 'bg-rose-100 text-rose-800', label: 'Risky' },
-};
 const ICON = { error: '✗', warn: '⚠', fix: '✎', tip: '💡' };
 const ICON_CLS = { error: 'text-rose-600', warn: 'text-amber-600', fix: 'text-sky-700', tip: 'text-stone-500' };
 const PAY = {
@@ -19,11 +16,6 @@ const PAY = {
   requires_payment_method: ['border-rose-300 bg-rose-50', '✗ Card verification failed. No money was taken.'],
 };
 const START = { name: 'Jane Smith', line1: '221b baker stret', line2: '', city: 'london', postcode: 'NW1 6XE', regionCode: 'GB' };
-const money = (c) => `$${((c || 0) / 100).toFixed(2)}`;
-const ago = (d) => {
-  const s = Math.round((Date.now() - new Date(d)) / 1000);
-  return s < 60 ? `${s}s ago` : s < 3600 ? `${Math.round(s / 60)}m ago` : new Date(d).toLocaleTimeString();
-};
 
 /* ---------------- Customer side ---------------- */
 function Checkout({ onChecked }) {
@@ -45,7 +37,7 @@ function Checkout({ onChecked }) {
     try {
       const r = await api('/demo/store/check', { body: form });
       setCheck(r);
-      onChecked();
+      onChecked(r);
     } catch (e) { setError(e.message); }
     finally { setChecking(false); }
   }, [onChecked]);
@@ -183,134 +175,64 @@ function Checkout({ onChecked }) {
   );
 }
 
-/* ---------------- Store owner side ---------------- */
-function OwnerConsole({ ledger, onTopup }) {
-  if (!ledger) return <div className="card text-sm text-stone-500">Loading store console…</div>;
-  const t = ledger.totals;
-  return (
-    <div className="space-y-4">
-      <div className="card">
-        <div className="flex items-start justify-between">
-          <div>
-            <p className="label">Prepaid API balance</p>
-            <p className="text-3xl font-semibold">{money(ledger.balanceCents)}</p>
-            <p className="text-xs text-stone-500">Test credit · Stripe Billing credit grant</p>
-          </div>
-          <div className="text-right">
-            <p className="label">Price per check</p>
-            <p className="text-xl font-semibold">{money(ledger.unitCents)}</p>
-            <button className="mt-1 text-xs text-brand underline" onClick={onTopup}>Top up to $50</button>
-          </div>
-        </div>
-        <div className="mt-4 grid grid-cols-4 gap-2 text-center">
-          {[['Checks', t.checks], ['Spent', money(t.spentCents)], ['Risky caught', t.risky], ['Losses avoided*', money(t.savedCents)]].map(([l, v]) => (
-            <div key={l} className="rounded-lg bg-stone-50 p-2"><p className="text-lg font-semibold">{v}</p><p className="text-[11px] text-stone-500">{l}</p></div>
-          ))}
-        </div>
-        <p className="mt-2 text-[11px] text-stone-400">*Risky addresses caught × $17.20, the average cost of a failed delivery.</p>
-      </div>
-
-      <div className="card">
-        <p className="mb-2 font-medium">Live API calls</p>
-        <div className="max-h-[520px] space-y-2 overflow-y-auto pr-1">
-          {ledger.rows.length === 0 && <p className="text-sm text-stone-500">No checks yet. Type an address on the left.</p>}
-          {ledger.rows.map((r) => {
-            const L = LEVEL[r.level] || LEVEL.check;
-            return (
-              <div key={r.id} className="rounded-lg border border-stone-200 p-3 text-sm">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs text-stone-500">{ago(r.at)} · {r.customer || (r.source === 'api' ? 'API call' : 'Customer')}</span>
-                  <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${L.pill}`}>{r.score} · {L.label}</span>
-                </div>
-                <p className="mt-1 truncate"><span className="text-stone-500">Typed:</span> {r.typed}</p>
-                {r.suggested && <p className="truncate text-sky-700"><span className="text-stone-500">Suggested:</span> {r.suggested}</p>}
-                {r.issues?.[0] && <p className="truncate text-xs text-stone-600">{r.issues.join(' · ')}</p>}
-                <div className="mt-1 flex justify-between text-xs">
-                  <span className="font-medium text-rose-700">−{money(r.chargedCents)} <span className="font-normal text-stone-400">({r.note})</span></span>
-                  <span className="text-stone-500">Balance {money(r.balanceAfterCents)}</span>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      </div>
-    </div>
-  );
-}
-
-/* ---------------- Integration ---------------- */
-function Integrate() {
-  const base = API.startsWith('/') && typeof window !== 'undefined' ? window.location.origin + API : API;
-  const SNIPPETS = {
-    'JavaScript (any website)': `<script src="${base}/sdk/addressfix.js"></script>
-<script>
-  const r = await AddressFix.validate({
-    apiKey: 'YOUR_API_KEY',
-    addressLines: ['221b baker stret'], regionCode: 'GB',
-  });
-  // r.score (0-100), r.advice.issues, r.advice.suggested
-  showToCustomer(r.advice);
-</script>`,
-    cURL: `curl -X POST ${base}/v1/validate \\
-  -H "x-api-key: YOUR_API_KEY" \\
-  -H "Content-Type: application/json" \\
-  -d '{"addressLines":["221b baker stret"],"locality":"London","postalCode":"NW1 6XE","regionCode":"GB"}'`,
-    'Node.js': `const r = await fetch('${base}/v1/validate', {
-  method: 'POST',
-  headers: { 'x-api-key': process.env.ADDRESSFIX_KEY, 'Content-Type': 'application/json' },
-  body: JSON.stringify({ addressLines: [line1, line2], locality: city, postalCode: postcode, regionCode: 'GB' }),
-}).then((res) => res.json());
-
-if (r.advice.level !== 'good') askCustomerToConfirm(r.advice);`,
-    'PHP / WooCommerce': `$r = wp_remote_post('${base}/v1/validate', [
-  'headers' => ['x-api-key' => ADDRESSFIX_KEY, 'Content-Type' => 'application/json'],
-  'body'    => json_encode(['addressLines' => [$line1], 'postalCode' => $postcode, 'regionCode' => 'GB']),
-]);
-$check = json_decode(wp_remote_retrieve_body($r), true);
-if ($check['advice']['level'] !== 'good') wc_add_notice($check['advice']['headline'], 'notice');`,
-  };
-  const [tab, setTab] = useState(Object.keys(SNIPPETS)[0]);
-  return (
-    <div className="card space-y-3">
-      <div>
-        <p className="text-lg font-semibold">Add AddressFix to any website in 5 minutes</p>
-        <p className="text-sm text-stone-600">One API call at checkout. Works with Shopify, WooCommerce, custom stores and mobile apps. You pay $0.03 per check from a prepaid balance or monthly through Stripe.</p>
-      </div>
-      <div className="flex flex-wrap gap-2">
-        {Object.keys(SNIPPETS).map((k) => (
-          <button key={k} onClick={() => setTab(k)} className={`rounded-lg px-3 py-1.5 text-sm ${tab === k ? 'bg-stone-900 text-white' : 'border border-stone-300'}`}>{k}</button>
-        ))}
-      </div>
-      <pre className="overflow-x-auto rounded-lg bg-stone-900 p-4 text-xs text-stone-100">{SNIPPETS[tab]}</pre>
-      <p className="text-xs text-stone-500">Response: <code>score</code>, <code>advice.level</code> (good · check · risky), <code>advice.issues</code>, <code>advice.suggested</code>, <code>billing.chargedCents</code>, <code>billing.balanceCents</code>.</p>
-    </div>
-  );
-}
-
 export default function StoreDemo() {
-  const [ledger, setLedger] = useState(null);
-  const load = useCallback(() => api('/demo/store/ledger').then(setLedger).catch(() => {}), []);
-  useEffect(() => { load(); const t = setInterval(load, 8000); return () => clearInterval(t); }, [load]);
-  const topup = async () => { await api('/demo/store/topup', { body: {} }); load(); };
+  const [me, setMe] = useState(undefined);
+  const [last, setLast] = useState(null);
+  useEffect(() => {
+    if (!getToken()) { setMe(null); return; }
+    api('/auth/me').then(setMe).catch(() => setMe(null));
+  }, []);
+  const refresh = useCallback(() => { if (getToken()) api('/auth/me').then(setMe).catch(() => {}); }, []);
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-6">
       <div>
-        <p className="text-xs uppercase tracking-wider text-stone-500">Live demo · Stripe test mode · no login needed</p>
-        <h1 className="text-2xl font-semibold">See AddressFix inside a real checkout</h1>
-        <p className="text-sm text-stone-600">Left: what the shopper sees. Right: what the store owner sees, including every API call and what it cost.</p>
+        <p className="text-xs uppercase tracking-wider text-stone-500">Store demo · Stripe test mode</p>
+        <h1 className="text-2xl font-semibold">Chai &amp; Co, a store using AddressFix at checkout</h1>
+        <p className="text-sm text-stone-600">Shop as a customer. Every address check runs through the real API{me ? ' on your account' : ''}, and each call shows up in the store owner's Dashboard.</p>
       </div>
-      <div className="grid gap-6 lg:grid-cols-2">
-        <div>
-          <p className="mb-2 text-sm font-semibold text-stone-700">👤 Your customer at checkout</p>
-          <Checkout onChecked={load} />
+
+      {me === null && (
+        <div className="rounded-xl border border-sky-300 bg-sky-50 p-4 text-sm">
+          You're not logged in, so this runs on a shared demo account.{' '}
+          <Link href="/login" className="font-medium text-brand underline">Log in</Link> or{' '}
+          <Link href="/signup" className="font-medium text-brand underline">sign up</Link> to run it on your own account and watch the charges in your Dashboard.
         </div>
-        <div>
-          <p className="mb-2 text-sm font-semibold text-stone-700">🏪 You, the store owner</p>
-          <OwnerConsole ledger={ledger} onTopup={topup} />
+      )}
+
+      <div className="grid gap-6 lg:grid-cols-[1fr_320px]">
+        <Checkout onChecked={(r) => { setLast(r); refresh(); }} />
+        <div className="space-y-4">
+          <div className="card space-y-2 text-sm">
+            <p className="font-semibold">🏪 Store owner view</p>
+            {me ? (
+              <>
+                <p className="text-stone-600">Running on <b>{me.company || me.email}</b></p>
+                <div className="flex justify-between"><span>API balance</span><b>{money(me.balanceCents)}</b></div>
+                <div className="flex justify-between"><span>Price per check</span><b>{money(me.unitCents)}</b></div>
+              </>
+            ) : <p className="text-stone-600">Shared demo account · $0.03 per check</p>}
+            {last?.billing && (
+              <div className="rounded-lg bg-stone-50 p-2 text-xs">
+                Last check: <b className={last.billing.chargedCents ? 'text-rose-700' : 'text-emerald-700'}>{last.billing.chargedCents ? `−${money(last.billing.chargedCents)}` : '$0.00'}</b>{' '}
+                ({last.billing.note}{last.billing.note === 'Deducted from balance' ? `, ${money(last.billing.balanceCents)} left` : ''})
+              </div>
+            )}
+            {me ? (
+              <Link href="/dashboard" className="btn block text-center">Open Dashboard: live API calls →</Link>
+            ) : (
+              <Link href="/signup" className="btn block text-center">Get your API key</Link>
+            )}
+          </div>
+          <div className="card space-y-1 text-xs text-stone-600">
+            <p className="font-semibold text-stone-800">Try these</p>
+            <p>• <code>221b baker stret</code>: typo, so we suggest the fix</p>
+            <p>• <code>221b bjhfgyr stret</code>: street doesn't exist</p>
+            <p>• <code>baker street</code>: missing house number</p>
+            <p>• <code>10 Downing Street, SW1A 2AA</code>: looks good</p>
+          </div>
         </div>
       </div>
-      <Integrate />
     </div>
   );
 }

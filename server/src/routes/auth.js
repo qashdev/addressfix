@@ -1,3 +1,4 @@
+import { ensureTestCredit, UNIT_CENTS } from '../lib/billing.js';
 import { Router } from 'express';
 import bcrypt from 'bcryptjs';
 import crypto from 'crypto';
@@ -78,7 +79,7 @@ r.post('/login', async (req, res) => {
 });
 
 r.get('/me', requireUser, async (req, res) => {
-  const m = req.merchant;
+  const m = await ensureTestCredit(req.merchant);
   const recent = await Validation.find({ merchantId: m._id }).sort({ createdAt: -1 }).limit(20).lean();
   res.json({
     email: m.email,
@@ -93,6 +94,8 @@ r.get('/me', requireUser, async (req, res) => {
     bankVerified: m.bankVerified,
     review: m.review,
     usageCount: m.usageCount,
+    balanceCents: m.creditCents || 0,
+    unitCents: UNIT_CENTS,
     recent,
   });
 });

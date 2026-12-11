@@ -17,6 +17,7 @@ export default function Nav() {
     <div className="flex items-center gap-5 text-sm text-stone-600">
       {link('/', 'Home')}
       {link('/demo', 'Store demo')}
+      {link('/docs', 'API docs')}
       {authed && link('/dashboard', 'Dashboard')}
       {link('/admin', 'TrialShield')}
       {authed ? (
