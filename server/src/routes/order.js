@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { stripe } from '../lib/stripe.js';
+import { config } from '../config.js';
 import { requireApiKey } from '../middleware.js';
 import { Merchant, Validation } from '../models.js';
 import { recordUsage } from '../lib/stripe.js';
@@ -32,8 +33,11 @@ async function authorise(description) {
     payment_method_types: ['card'],
     confirm: true,
     description,
+    // Indian Stripe accounts (RBI) require 3-D Secure: send the shopper to Stripe's auth page, then back to the demo
+    return_url: `${config.webUrl}/demo`,
+    shipping: { name: 'Demo Customer', address: { line1: description.slice(0, 200), country: 'GB' } },
   });
-  return { id: pi.id, status: pi.status };
+  return { id: pi.id, status: pi.status, redirectUrl: pi.next_action?.redirect_to_url?.url || null };
 }
 
 async function capture(id) {
@@ -60,12 +64,21 @@ r.post('/demo/order', requireApiKey, async (req, res) => {
     recordUsage(m.stripeCustomerId);
 
     let payment = await authorise(`Chai & Co order — ${result.formattedAddress || input}`);
-    if (result.decision === 'ship') payment = await capture(payment.id);
+    // Card authorised without extra steps -> capture now if the address is ready to ship
+    if (result.decision === 'ship' && payment.status === 'requires_capture') payment = await capture(payment.id);
 
     res.json({ ...result, validationId: log._id, mock, provider, payment: { ...payment, amount: AMOUNT, currency: 'gbp' } });
   } catch (e) {
     res.status(e.status || e.statusCode || 500).json({ error: e.message });
   }
+});
+
+r.get('/demo/order/:id', requireApiKey, async (req, res) => {
+  try {
+    if (!stripe || req.params.id.startsWith('pi_sim_')) return res.json({ id: req.params.id, status: fake.get(req.params.id) || 'requires_capture', simulated: true });
+    const pi = await stripe.paymentIntents.retrieve(req.params.id);
+    res.json({ id: pi.id, status: pi.status, amount: pi.amount, currency: pi.currency });
+  } catch (e) { res.status(400).json({ error: e.message }); }
 });
 
 r.post('/demo/order/:id/capture', requireApiKey, async (req, res) => {
