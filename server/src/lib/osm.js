@@ -25,13 +25,52 @@ function throttled(url) {
   return p;
 }
 
-async function search(q, cc) {
-  const key = `${cc}|${q}`;
-  if (cache.has(key)) return cache.get(key);
+// Photon (komoot) — OSM data, fuzzy matching, friendlier to cloud IPs than Nominatim
+const PHOTON = process.env.PHOTON_URL || 'https://photon.komoot.io';
+const OSM_TYPE = { N: 'node', W: 'way', R: 'relation' };
+
+async function photonSearch(q, cc) {
+  const params = new URLSearchParams({ q, limit: '5', lang: 'en' });
+  const res = await fetch(`${PHOTON}/api/?${params}`, { headers: { 'User-Agent': UA } });
+  if (!res.ok) throw Object.assign(new Error(`Photon error ${res.status}`), { status: 502 });
+  const data = await res.json();
+  const feats = (data?.features || []).filter((f) => !cc || f.properties?.countrycode?.toUpperCase() === cc.toUpperCase());
+  const f = feats[0];
+  if (!f) return null;
+  const p = f.properties;
+  return {
+    osm_type: OSM_TYPE[p.osm_type] || p.osm_type,
+    osm_id: p.osm_id,
+    lon: f.geometry.coordinates[0],
+    lat: f.geometry.coordinates[1],
+    address: {
+      house_number: p.housenumber,
+      road: p.street || (p.type === 'street' ? p.name : undefined),
+      city: p.city || p.district || (['city', 'town', 'village'].includes(p.type) ? p.name : undefined),
+      state: p.state,
+      postcode: p.postcode,
+      country: p.country,
+      country_code: p.countrycode?.toLowerCase(),
+    },
+  };
+}
+
+async function nominatimSearch(q, cc) {
   const params = new URLSearchParams({ q, format: 'jsonv2', addressdetails: '1', limit: '1' });
   if (cc) params.set('countrycodes', cc.toLowerCase());
   const data = await throttled(`${BASE}/search?${params}`);
-  const hit = data?.[0] || null;
+  return data?.[0] || null;
+}
+
+async function search(q, cc) {
+  const key = `${cc}|${q}`;
+  if (cache.has(key)) return cache.get(key);
+  let hit;
+  try {
+    hit = await photonSearch(q, cc);
+  } catch {
+    hit = await nominatimSearch(q, cc);
+  }
   cache.set(key, hit);
   if (cache.size > 500) cache.delete(cache.keys().next().value);
   return hit;

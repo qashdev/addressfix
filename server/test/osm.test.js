@@ -8,9 +8,14 @@ const baker = [{ osm_type: 'way', osm_id: 4256045, lat: '51.5237', lon: '-0.1585
 const downing = [{ osm_type: 'node', osm_id: 1, lat: '51.5', lon: '-0.12',
   address: { house_number: '10', road: 'Downing Street', city: 'London', state: 'England', postcode: 'SW1A 2AA', country: 'United Kingdom' } }];
 
+const toPhoton = (arr) => ({ features: arr.map((h) => ({ geometry: { coordinates: [Number(h.lon), Number(h.lat)] },
+  properties: { osm_type: h.osm_type[0].toUpperCase(), osm_id: h.osm_id, housenumber: h.address.house_number, street: h.address.road,
+    city: h.address.city, state: h.address.state, postcode: h.address.postcode, country: h.address.country, countrycode: 'GB' } })) });
 function stub(responder) {
   const calls = [];
-  globalThis.fetch = async (url) => { calls.push(decodeURIComponent(String(url))); return { ok: true, json: async () => responder(String(url)) }; };
+  globalThis.fetch = async (url) => { calls.push(decodeURIComponent(String(url)));
+    const out = responder(String(url));
+    return { ok: true, json: async () => (String(url).includes('photon') ? toPhoton(out) : out) }; };
   return calls;
 }
 

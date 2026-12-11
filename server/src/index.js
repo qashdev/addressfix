@@ -27,7 +27,7 @@ app.use(adminRoutes);
 app.use('/sdk', express.static(path.join(path.dirname(fileURLToPath(import.meta.url)), '../public')));
 
 app.get('/health', (_req, res) =>
-  res.json({ ok: true, google: config.googleKey ? 'live' : 'mock', stripe: stripeEnabled() ? 'on' : 'off' })
+  res.json({ ok: true, address: config.googleKey ? 'google' : 'openstreetmap', stripe: stripeEnabled() ? 'on' : 'off' })
 );
 
 app.use((err, _req, res, _next) => {
@@ -43,7 +43,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   await bootstrapStripe().catch((e) => console.error('[stripe bootstrap]', e.message));
   app.listen(config.port, () =>
     console.log(
-      `AddressFix API on :${config.port}  | Google: ${config.googleKey ? 'LIVE' : 'MOCK'} | Stripe: ${stripeEnabled() ? 'ON' : 'OFF'}`
+      `AddressFix API on :${config.port}  | Address: ${config.googleKey ? 'Google' : 'OpenStreetMap'} | Stripe: ${stripeEnabled() ? 'ON' : 'OFF'}`
     )
   );
 }
