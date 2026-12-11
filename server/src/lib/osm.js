@@ -88,7 +88,7 @@ async function search(q, cc) {
 }
 
 // Fuzzy "did the customer mean this street?" check (handles typos like stret/streat, baker/bakr)
-const GENERIC = new Set(['street', 'st', 'road', 'rd', 'avenue', 'ave', 'lane', 'ln', 'drive', 'dr', 'way', 'place', 'pl', 'court', 'ct', 'close', 'square', 'sq', 'boulevard', 'blvd', 'the', 'north', 'south', 'east', 'west', 'nw', 'ne', 'sw', 'se', 'marg', 'strasse', 'straße', 'rue', 'calle', 'via']);
+const GENERIC = new Set(['street', 'st', 'road', 'rd', 'avenue', 'ave', 'lane', 'ln', 'drive', 'dr', 'way', 'place', 'pl', 'court', 'ct', 'close', 'square', 'sq', 'boulevard', 'blvd', 'the', 'north', 'south', 'east', 'west', 'nw', 'ne', 'sw', 'se', 'northwest', 'northeast', 'southwest', 'southeast', 'n', 's', 'e', 'w', 'marg', 'strasse', 'straße', 'rue', 'calle', 'via']);
 function lev(a, b) {
   const dp = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]);
   for (let j = 1; j <= b.length; j++) dp[0][j] = j;
@@ -112,7 +112,9 @@ export async function osmValidate(address) {
   const input = [...lines, address.locality, address.postalCode].filter(Boolean).join(', ');
   const cc = address.regionCode;
   const inputNumber = (lines[0] || '').match(/^\s*(\d+[a-z]?)\b/i)?.[1] || null;
-  const inputPostcode = input.match(POSTCODE_RE)?.[0] || null;
+  const afterNumber = inputNumber ? input.replace(/^\s*\d+[a-z]?\b/i, '') : input;
+  const pcMatches = [...afterNumber.matchAll(new RegExp(POSTCODE_RE.source, 'gi'))].map((m) => m[0]);
+  const inputPostcode = pcMatches.at(-1) || null;
 
   // Try progressively looser queries (OSM has no spell-correction)
   const segments = input.split(',').map((s) => s.trim()).filter(Boolean);

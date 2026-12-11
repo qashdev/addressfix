@@ -76,3 +76,13 @@ test('wrong postcode: retries without it, finds real street, flags postcode', as
   assert.notEqual(r.decision, 'ship');
   assert.ok(r.reasons.some((x) => /Postcode.*wrong/.test(x)));
 });
+
+test('US: house number is not a postcode; NW matches Northwest', async () => {
+  const wh = [{ osm_type: 'way', osm_id: 3, lat: '38.897', lon: '-77.036',
+    address: { house_number: '1600', road: 'Pennsylvania Avenue Northwest', city: 'Washington', state: 'District of Columbia', postcode: '20500', country: 'United States' } }];
+  globalThis.fetch = async (u) => ({ ok: true, json: async () => (String(u).includes('photon') ? { features: wh.map((h) => ({ geometry: { coordinates: [Number(h.lon), Number(h.lat)] }, properties: { osm_type: 'W', osm_id: 3, housenumber: '1600', street: h.address.road, city: 'Washington', state: h.address.state, postcode: '20500', country: 'United States', countrycode: 'US' } })) } : wh) });
+  const r = scoreAddress(await osmValidate({ addressLines: ['1600 pennsylvania ave nw, washington dc 20500'], regionCode: 'US' }));
+  assert.equal(r.decision, 'ship');
+  assert.match(r.formattedAddress, /^1600 Pennsylvania Avenue Northwest/);
+  assert.ok(!r.corrections.some((c) => /Country|State/.test(c)));
+});

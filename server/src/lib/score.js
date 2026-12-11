@@ -109,7 +109,7 @@ export function scoreAddress(result) {
   if (decision === 'ship' && components.some((c) => c.status === 'suspicious')) decision = 'confirm';
   if (missing.includes('street_number') || missing.includes('route')) decision = 'fix';
 
-  const corrected = components.filter((c) => c.status === 'corrected' || c.status === 'added');
+  const corrected = components.filter((c) => c.status === 'corrected' || (c.status === 'added' && !['country', 'administrative_area_level_1'].includes(c.type)));
 
   return {
     score,
