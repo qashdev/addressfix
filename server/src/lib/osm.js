@@ -26,7 +26,7 @@ function throttled(url) {
 }
 
 // Photon (komoot) — OSM data, fuzzy matching, friendlier to cloud IPs than Nominatim
-const PHOTON = process.env.PHOTON_URL || 'https://photon.komoot.io';
+const PHOTON = (process.env.PHOTON_URL || 'https://photon.komoot.io').replace(/\/$/, '');
 const OSM_TYPE = { N: 'node', W: 'way', R: 'relation' };
 
 async function photonSearch(q, cc) {

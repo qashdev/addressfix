@@ -23,5 +23,7 @@ services:
         generateValue: true
       - key: ADMIN_KEY
         generateValue: true
+      - key: PHOTON_URL
+        value: https://addressfix-two.vercel.app/api/photon
       - key: TRIAL_DAYS
         value: "30"
