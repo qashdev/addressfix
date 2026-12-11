@@ -8,6 +8,7 @@ export function adviseCustomer(result, typed = {}) {
   const comp = (type) => result.components?.find((c) => c.type === type);
   const num = comp('street_number');
   const road = comp('route');
+  const area = comp('sublocality_level_1');
   const city = comp('locality') || comp('postal_town');
   const pc = comp('postal_code');
   const missing = result.missing || [];
@@ -17,6 +18,8 @@ export function adviseCustomer(result, typed = {}) {
   if (road?.status === 'corrected') issues.push({ kind: 'fix', text: `Did you mean ${road.value}?` });
   if (road?.status === 'suspicious')
     issues.push({ kind: 'error', text: `We couldn't find this street${city?.value ? ' in ' + city.value : ''}. Please check the spelling.` });
+  if (area?.status === 'suspicious')
+    issues.push({ kind: 'error', text: "We couldn't find this area or locality. Please check the spelling." });
   if (missing.includes('House / street number')) issues.push({ kind: 'error', text: 'Add your house or flat number so the courier can find your door.' });
   else if (num?.status === 'unconfirmed') issues.push({ kind: 'tip', text: `We couldn't confirm house number ${num.value} on the map. Please double-check it.` });
   if (pc?.status === 'suspicious') issues.push({ kind: 'warn', text: `Your postcode doesn't match this street. Did you mean ${pc.value}?` });
@@ -28,9 +31,10 @@ export function adviseCustomer(result, typed = {}) {
 
   // One-click suggestion (only when we actually know a better version)
   let suggested = null;
-  if (road && road.status !== 'suspicious') {
+  const place = road || area;
+  if (place && place.status !== 'suspicious') {
     const s = {
-      line1: [num?.value, road.value].filter(Boolean).join(' '),
+      line1: road ? [num?.value, road.value].filter(Boolean).join(' ') : [num?.value, area.value].filter(Boolean).join(', '),
       city: city?.value || typed.city || '',
       postcode: pc?.value || typed.postcode || '',
     };
@@ -38,9 +42,9 @@ export function adviseCustomer(result, typed = {}) {
     if (changed) suggested = s;
   }
 
-  const hasError = issues.some((i) => i.kind === 'error') || road?.status === 'suspicious';
+  const hasError = issues.some((i) => i.kind === 'error') || road?.status === 'suspicious' || area?.status === 'suspicious';
   const hasWarn = issues.some((i) => i.kind === 'warn' || i.kind === 'fix');
-  const level = hasError || result.score < 60 ? 'risky' : hasWarn || result.score < 85 ? 'check' : 'good';
+  const level = hasError || result.score < 60 ? 'risky' : hasWarn || result.score < 75 ? 'check' : 'good';
   const headline = {
     good: 'Your address looks good',
     check: 'Please check your address',

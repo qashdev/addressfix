@@ -41,6 +41,8 @@ async function photonSearch(q, cc) {
   const f = feats[0];
   if (!f) return null;
   const p = f.properties;
+  const isArea = ['locality', 'district', 'neighbourhood', 'suburb'].includes(p.type) || ['city_block', 'neighbourhood', 'quarter', 'suburb', 'residential'].includes(p.osm_value);
+  const area = isArea ? [p.name, p.district !== p.name ? p.district : null].filter(Boolean).join(', ') : p.street ? null : p.district || p.locality;
   return {
     osm_type: OSM_TYPE[p.osm_type] || p.osm_type,
     osm_id: p.osm_id,
@@ -49,7 +51,8 @@ async function photonSearch(q, cc) {
     address: {
       house_number: p.housenumber,
       road: p.street || (p.type === 'street' ? p.name : undefined),
-      city: p.city || p.district || (['city', 'town', 'village'].includes(p.type) ? p.name : undefined),
+      area: area || undefined,
+      city: p.city || (['city', 'town', 'village'].includes(p.type) ? p.name : undefined) || (isArea ? p.county || p.state : p.district),
       state: p.state,
       postcode: p.postcode,
       country: p.country,
@@ -62,7 +65,9 @@ async function nominatimSearch(q, cc) {
   const params = new URLSearchParams({ q, format: 'jsonv2', addressdetails: '1', limit: '1' });
   if (cc) params.set('countrycodes', cc.toLowerCase());
   const data = await throttled(`${BASE}/search?${params}`);
-  return data?.[0] || null;
+  const h = data?.[0];
+  if (h?.address && !h.address.road) h.address.area = [h.address.neighbourhood || h.address.quarter, h.address.suburb].filter(Boolean).join(', ') || undefined;
+  return h || null;
 }
 
 async function search(q, cc) {
@@ -105,13 +110,27 @@ export function streetLooksTyped(road, input) {
   return core.every((c) => typed.some((t) => t === c || (c.length >= 4 && 1 - lev(c, t) / Math.max(c.length, t.length) >= 0.7)));
 }
 
+export function extractHouseNumber(text = '') {
+  const pats = [
+    /\b(?:house|h|plot|flat|apt|apartment|door|unit|shop)\s*\.?\s*(?:no|number|num)?\s*\.?\s*[:#-]?\s*([a-z]?\s?-?\s?\d+[a-z]?(?:\/\d+[a-z]?)?)\b/i,
+    /(?:^|[\s,])([a-z]{1,2}\s?-\s?\d+[a-z]?(?:\/\d+)?)\b/i,
+    /#\s*(\d+[a-z]?(?:\/\d+)?)\b/i,
+    /^\s*(\d+[a-z]?(?:\/\d+)?)\b/i,
+  ];
+  for (const re of pats) {
+    const m = text.match(re);
+    if (m) return m[1].replace(/\s+/g, '').toUpperCase().replace(/^(\d+)([A-Z])$/, (_, n, l) => n + l.toLowerCase());
+  }
+  return null;
+}
+
 const POSTCODE_RE = /\b([A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}|\d{5}(?:-\d{4})?|\d{6}|[A-Z]\d[A-Z]\s?\d[A-Z]\d|\d{4})\b/i;
 
 export async function osmValidate(address) {
   const lines = address.addressLines || [];
   const input = [...lines, address.locality, address.postalCode].filter(Boolean).join(', ');
   const cc = address.regionCode;
-  const inputNumber = (lines[0] || '').match(/^\s*(\d+[a-z]?)\b/i)?.[1] || null;
+  const inputNumber = extractHouseNumber(lines[0] || '') || extractHouseNumber(lines[1] || '');
   const afterNumber = inputNumber ? input.replace(/^\s*\d+[a-z]?\b/i, '') : input;
   const pcMatches = [...afterNumber.matchAll(new RegExp(POSTCODE_RE.source, 'gi'))].map((m) => m[0]);
   const inputPostcode = pcMatches.at(-1) || null;
@@ -135,7 +154,8 @@ export async function osmValidate(address) {
   for (const v of variants) {
     const h = await search(v, cc);
     if (!h) continue;
-    if (!h.address?.road || streetLooksTyped(h.address.road, input)) {
+    const place = h.address?.road || h.address?.area;
+    if (!place || streetLooksTyped(place, input)) {
       hit = h;
       break;
     }
@@ -180,15 +200,18 @@ export async function osmValidate(address) {
   if (a.house_number) {
     add('street_number', a.house_number);
     granularity = 'PREMISE';
-  } else if (inputNumber && a.road) {
+  } else if (inputNumber && (a.road || a.area)) {
     add('street_number', inputNumber, { level: 'UNCONFIRMED_BUT_PLAUSIBLE' });
     granularity = 'PREMISE_PROXIMITY';
   } else if (a.road) granularity = 'ROUTE';
+  else if (a.area) granularity = 'BLOCK';
   else if (locality) granularity = 'OTHER';
 
   // Road: if the customer's text didn't contain it exactly -> it's a correction
   if (a.road && streetMismatch) add('route', a.road, { level: 'UNCONFIRMED_AND_SUSPICIOUS' });
   else if (a.road) add('route', a.road, { corrected: !inNorm.includes(norm(a.road)) });
+  // Area-based addressing (India "Pocket K, Sarita Vihar", Japan blocks, etc.): the area replaces the street
+  if (!a.road && a.area) add('sublocality_level_1', a.area, { level: streetMismatch ? 'UNCONFIRMED_AND_SUSPICIOUS' : 'CONFIRMED' });
   add('locality', locality, { corrected: locality && !inNorm.includes(norm(locality)) });
   add('administrative_area_level_1', a.state, { level: 'CONFIRMED', added: true });
 
@@ -204,11 +227,11 @@ export async function osmValidate(address) {
 
   const missing = [];
   if (!a.house_number && !inputNumber) missing.push('street_number');
-  if (!a.road) missing.push('route');
+  if (!a.road && !a.area) missing.push('route');
   if (!a.postcode && !inputPostcode) missing.push('postal_code');
 
-  const number = a.house_number || (a.road ? inputNumber : null);
-  const street = [number, a.road].filter(Boolean).join(' ');
+  const number = a.house_number || (a.road || a.area ? inputNumber : null);
+  const street = a.road ? [number, a.road].filter(Boolean).join(' ') : [number, a.area].filter(Boolean).join(', ');
   const formatted = [street, locality, a.state && a.state !== locality ? a.state : null, a.postcode || inputPostcode?.toUpperCase(), a.country]
     .filter(Boolean)
     .join(', ');

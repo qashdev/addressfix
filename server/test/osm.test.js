@@ -103,3 +103,25 @@ test('customer advice: gibberish street is flagged, no fake suggestion', async (
   assert.ok(a.issues.some((i) => /couldn't find this street/.test(i.text)));
   assert.equal(a.suggested, null);
 });
+
+// Indian area-based address: Photon returns a city block ("Pocket K") in a district, no street
+function stubRaw(features) {
+  globalThis.fetch = async () => ({ ok: true, json: async () => ({ features }) });
+}
+const pocketK = [{ geometry: { coordinates: [77.29, 28.53] }, properties: { osm_type: 'W', osm_id: 99, type: 'locality', osm_value: 'city_block',
+  name: 'Pocket K', district: 'Sarita Vihar', state: 'Delhi', country: 'India', countrycode: 'IN' } }];
+
+test('India: "sarita vihar k-pocket k-83" is found as an area with house number K-83', async () => {
+  stubRaw(pocketK);
+  const r = scoreAddress(await osmValidate({ addressLines: ['sarita vihar k-pocket  k-83, Delhi'], locality: 'delhi', postalCode: '110076', regionCode: 'IN' }));
+  const a = adviseCustomer(r, { line1: 'sarita vihar k-pocket  k-83, Delhi', city: 'delhi', postcode: '110076' });
+  assert.ok(r.score >= 75, `score ${r.score}`);
+  assert.notEqual(a.level, 'risky');
+  assert.ok(!a.issues.some((i) => /couldn't find|house or flat number/.test(i.text)), JSON.stringify(a.issues));
+  assert.match(r.formattedAddress, /K-83, Pocket K, Sarita Vihar/);
+});
+test('India: gibberish locality is not matched to a random area', async () => {
+  stubRaw(pocketK);
+  const r = scoreAddress(await osmValidate({ addressLines: ['zzqx qwrty 12'], locality: 'delhi', postalCode: '110076', regionCode: 'IN' }));
+  assert.ok(r.score < 60, `score ${r.score}`);
+});
