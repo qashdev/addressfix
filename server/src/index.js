@@ -1,3 +1,8 @@
+import dns from 'dns';
+import net from 'net';
+// Render free instances have no outbound IPv6: prefer IPv4 for outbound fetches
+dns.setDefaultResultOrder('ipv4first');
+net.setDefaultAutoSelectFamily?.(true);
 import express from 'express';
 import cors from 'cors';
 import mongoose from 'mongoose';
