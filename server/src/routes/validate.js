@@ -100,7 +100,7 @@ r.post('/me/feedback/:id', requireUser, async (req, res) => {
 });
 
 /* Public playground for the landing page — rate limited, not billed */
-r.post('/demo/validate', rateLimit({ windowMs: 60_000, limit: 15 }), async (req, res) => {
+r.post('/demo/validate', rateLimit({ windowMs: 60_000, limit: 40, message: { error: 'Too many checks in a minute — wait a few seconds and try again.' } }), async (req, res) => {
   try {
     const { result, mock, provider } = await runValidation(req.body);
     res.json({ ...result, mock, provider });

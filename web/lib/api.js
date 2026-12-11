@@ -16,6 +16,6 @@ export async function api(path, { body, method, headers = {} } = {}) {
     body: body ? JSON.stringify(body) : undefined,
   });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw Object.assign(new Error(data.error || 'Request failed'), { status: res.status, data });
+  if (!res.ok) throw Object.assign(new Error(data.error || (res.status === 429 ? 'Too many checks in a minute — wait a few seconds and try again.' : `Request failed (${res.status})`)), { status: res.status, data });
   return data;
 }

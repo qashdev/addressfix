@@ -17,7 +17,7 @@ export default function Home() {
   const [error, setError] = useState('');
 
   const check = async (body) => {
-    setLoading(true); setError('');
+    setLoading(true); setError(''); setResult(null);
     try { setResult(await api('/demo/validate', { body })); }
     catch (e) { setError(e.message); }
     finally { setLoading(false); }

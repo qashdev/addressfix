@@ -106,6 +106,7 @@ export function scoreAddress(result) {
 
   let decision = score >= 85 ? 'ship' : score >= 60 ? 'confirm' : 'fix';
   if (v.possibleNextAction === 'FIX' && decision === 'ship') decision = 'confirm';
+  if (decision === 'ship' && components.some((c) => c.status === 'suspicious')) decision = 'confirm';
   if (missing.includes('street_number') || missing.includes('route')) decision = 'fix';
 
   const corrected = components.filter((c) => c.status === 'corrected' || c.status === 'added');

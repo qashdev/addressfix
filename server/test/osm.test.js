@@ -49,3 +49,30 @@ test('nothing found -> fix', async () => {
   const r = scoreAddress(await osmValidate({ addressLines: ['asdfgh qwerty'], regionCode: 'GB' }));
   assert.equal(r.decision, 'fix');
 });
+
+import { streetLooksTyped } from '../src/lib/osm.js';
+test('street similarity: typos pass, gibberish fails', () => {
+  assert.ok(streetLooksTyped('Baker Street', '221b baker stret london'));
+  assert.ok(streetLooksTyped('Baker Street', '221b bakr st london'));
+  assert.ok(streetLooksTyped('Downing Street', '10 downing stret'));
+  assert.ok(!streetLooksTyped('Baker Street', '221b bjhfgyr stret, london NW1 6XE'));
+  assert.ok(!streetLooksTyped('Brushfield Street', '10 downing street, london E1 6AN'));
+});
+
+test('gibberish street + valid postcode is NOT shipped as a correction', async () => {
+  stub(() => baker); // lookup finds Baker Street by postcode
+  const r = scoreAddress(await osmValidate({ addressLines: ['221b bjhfgyr stret, london NW1 6XE'], regionCode: 'GB' }));
+  assert.notEqual(r.decision, 'ship');
+  assert.ok(!r.corrections.some((c) => c.includes('Baker')));
+  assert.ok(r.reasons.some((x) => /Street looks wrong/.test(x)));
+});
+
+test('wrong postcode: retries without it, finds real street, flags postcode', async () => {
+  const brushfield = [{ osm_type: 'node', osm_id: 2, lat: '51.519', lon: '-0.079',
+    address: { house_number: '8 10', road: 'Brushfield Street', city: 'London', postcode: 'E1 6AN', country: 'United Kingdom' } }];
+  stub((u) => (decodeURIComponent(u).includes('E1 6AN') ? brushfield : downing));
+  const r = scoreAddress(await osmValidate({ addressLines: ['10 downing street, london E1 6AN'], regionCode: 'GB' }));
+  assert.match(r.formattedAddress, /Downing Street/);
+  assert.notEqual(r.decision, 'ship');
+  assert.ok(r.reasons.some((x) => /Postcode.*wrong/.test(x)));
+});

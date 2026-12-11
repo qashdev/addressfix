@@ -87,6 +87,24 @@ async function search(q, cc) {
   return hit;
 }
 
+// Fuzzy "did the customer mean this street?" check (handles typos like stret/streat, baker/bakr)
+const GENERIC = new Set(['street', 'st', 'road', 'rd', 'avenue', 'ave', 'lane', 'ln', 'drive', 'dr', 'way', 'place', 'pl', 'court', 'ct', 'close', 'square', 'sq', 'boulevard', 'blvd', 'the', 'north', 'south', 'east', 'west', 'nw', 'ne', 'sw', 'se', 'marg', 'strasse', 'straße', 'rue', 'calle', 'via']);
+function lev(a, b) {
+  const dp = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]);
+  for (let j = 1; j <= b.length; j++) dp[0][j] = j;
+  for (let i = 1; i <= a.length; i++)
+    for (let j = 1; j <= b.length; j++)
+      dp[i][j] = Math.min(dp[i - 1][j] + 1, dp[i][j - 1] + 1, dp[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+  return dp[a.length][b.length];
+}
+const words = (s) => s.toLowerCase().normalize('NFKD').replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter(Boolean);
+export function streetLooksTyped(road, input) {
+  const core = words(road).filter((w) => !GENERIC.has(w) && !/^\d+$/.test(w));
+  if (!core.length) return true;
+  const typed = words(input);
+  return core.every((c) => typed.some((t) => t === c || (c.length >= 4 && 1 - lev(c, t) / Math.max(c.length, t.length) >= 0.7)));
+}
+
 const POSTCODE_RE = /\b([A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}|\d{5}(?:-\d{4})?|\d{6}|[A-Z]\d[A-Z]\s?\d[A-Z]\d|\d{4})\b/i;
 
 export async function osmValidate(address) {
@@ -98,19 +116,31 @@ export async function osmValidate(address) {
 
   // Try progressively looser queries (OSM has no spell-correction)
   const segments = input.split(',').map((s) => s.trim()).filter(Boolean);
+  const withoutPostcode = inputPostcode ? input.replace(inputPostcode, '').replace(/[,\s]+$/, '').trim() : null;
   const variants = [...new Set([
     input,
+    withoutPostcode,
     inputPostcode && segments.length > 1 ? `${segments[0]}, ${inputPostcode}` : null,
     segments.slice(0, 2).join(', '),
     inputPostcode,
     segments.slice(1).join(', '),
   ].filter(Boolean))];
 
+  // Prefer a hit whose street actually resembles what the customer typed;
+  // a different street that merely shares the postcode is not a "correction".
   let hit = null;
+  let fallback = null;
   for (const v of variants) {
-    hit = await search(v, cc);
-    if (hit) break;
+    const h = await search(v, cc);
+    if (!h) continue;
+    if (!h.address?.road || streetLooksTyped(h.address.road, input)) {
+      hit = h;
+      break;
+    }
+    fallback ||= h;
   }
+  const streetMismatch = !hit && !!fallback;
+  hit ||= fallback;
 
   if (!hit) {
     return {
@@ -138,7 +168,7 @@ export async function osmValidate(address) {
       componentName: { text },
       // A value OSM matched is real: confirmed. If the customer typed it differently, it's a correction.
       confirmationLevel: opts.level || (seen || opts.corrected ? 'CONFIRMED' : 'UNCONFIRMED_BUT_PLAUSIBLE'),
-      ...(!seen && !opts.level && !opts.corrected && { inferred: true }),
+      ...(((!seen && !opts.level && !opts.corrected) || opts.added) && { inferred: true }),
       ...(opts.corrected && { spellCorrected: true }),
     });
   };
@@ -155,9 +185,10 @@ export async function osmValidate(address) {
   else if (locality) granularity = 'OTHER';
 
   // Road: if the customer's text didn't contain it exactly -> it's a correction
-  if (a.road) add('route', a.road, { corrected: !inNorm.includes(norm(a.road)) });
+  if (a.road && streetMismatch) add('route', a.road, { level: 'UNCONFIRMED_AND_SUSPICIOUS' });
+  else if (a.road) add('route', a.road, { corrected: !inNorm.includes(norm(a.road)) });
   add('locality', locality, { corrected: locality && !inNorm.includes(norm(locality)) });
-  add('administrative_area_level_1', a.state);
+  add('administrative_area_level_1', a.state, { level: 'CONFIRMED', added: true });
 
   // Postcode: conflict with customer's postcode = suspicious
   if (a.postcode) {
@@ -167,7 +198,7 @@ export async function osmValidate(address) {
   } else if (inputPostcode) {
     add('postal_code', inputPostcode.toUpperCase(), { level: 'UNCONFIRMED_BUT_PLAUSIBLE' });
   }
-  add('country', a.country);
+  add('country', a.country, { level: 'CONFIRMED', added: true });
 
   const missing = [];
   if (!a.house_number && !inputNumber) missing.push('street_number');
