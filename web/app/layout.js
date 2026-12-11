@@ -20,6 +20,7 @@ export default function RootLayout({ children }) {
               <Link href="/dashboard" className="hover:text-stone-900">Dashboard</Link>
               <Link href="/admin" className="hover:text-stone-900">TrialShield</Link>
               <Link href="/login" className="hover:text-stone-900">Log in</Link>
+              <Link href="/signup" className="font-medium text-brand hover:text-brand-dark">Sign up</Link>
               <Link href="/signup" className="btn">Start 1-month free trial</Link>
             </div>
           </nav>

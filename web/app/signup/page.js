@@ -1,6 +1,7 @@
 'use client';
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
+import Link from 'next/link';
 import { api, setToken } from '../../lib/api';
 import { getDeviceId } from '../../lib/device';
 import { COUNTRIES } from '../../components/AddressForm';
@@ -47,7 +48,7 @@ export default function Signup() {
     <div className="mx-auto grid max-w-4xl gap-8 md:grid-cols-[1fr_320px]">
       <form onSubmit={submit} className="card space-y-4">
         <div>
-          <h1 className="text-2xl font-semibold">Start your free month</h1>
+          <h1 className="text-2xl font-semibold">Sign up — start your free month</h1>
           <p className="text-sm text-stone-500">Card required — you won't be charged for 30 days.</p>
         </div>
         <div><label className="label">Work email</label><input className="input" type="email" required value={f.email} onChange={set('email')} /></div>
@@ -63,6 +64,7 @@ export default function Signup() {
         </div>
         {error && <p className="text-sm text-rose-600">{error}</p>}
         <button className="btn w-full" disabled={loading}>{loading ? 'Checking…' : 'Continue to secure checkout'}</button>
+        <p className="text-center text-sm text-stone-600">Already have an account? <Link href="/login" className="font-medium text-brand underline">Log in</Link></p>
       </form>
 
       <aside className="space-y-4">
