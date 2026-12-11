@@ -32,7 +32,10 @@ const OSM_TYPE = { N: 'node', W: 'way', R: 'relation' };
 async function photonSearch(q, cc) {
   const params = new URLSearchParams({ q, limit: '5', lang: 'en' });
   const res = await fetch(`${PHOTON}/api/?${params}`, { headers: { 'User-Agent': UA } });
-  if (!res.ok) throw Object.assign(new Error(`Photon error ${res.status}`), { status: 502 });
+  if (!res.ok) {
+    const body = await res.text().catch(() => '');
+    throw Object.assign(new Error(`Photon ${res.status} ${body.slice(0, 80)}`), { status: 502 });
+  }
   const data = await res.json();
   const feats = (data?.features || []).filter((f) => !cc || f.properties?.countrycode?.toUpperCase() === cc.toUpperCase());
   const f = feats[0];
@@ -68,8 +71,16 @@ async function search(q, cc) {
   let hit;
   try {
     hit = await photonSearch(q, cc);
-  } catch {
-    hit = await nominatimSearch(q, cc);
+  } catch (e1) {
+    console.error('[photon]', e1.message, e1.cause?.code || '');
+    try {
+      hit = await nominatimSearch(q, cc);
+    } catch (e2) {
+      throw Object.assign(
+        new Error(`Address lookup unavailable (photon: ${e1.message}${e1.cause?.code ? ' ' + e1.cause.code : ''}; nominatim: ${e2.message})`),
+        { status: 502 }
+      );
+    }
   }
   cache.set(key, hit);
   if (cache.size > 500) cache.delete(cache.keys().next().value);
