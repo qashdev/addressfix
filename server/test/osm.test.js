@@ -169,3 +169,18 @@ test('suggestion keeps the customer details and only fixes the typo', async () =
   const a = adviseCustomer(r, { line1, city: 'london', postcode: 'NW1 6XE' });
   assert.equal(a.suggested.line1, '221b Baker Street, Flat 2, near the park');
 });
+test('Bangalore: prefers the candidate in the typed pincode (BTM 560029) over 100 Feet Road in 560008', async () => {
+  const f = (props) => ({ geometry: { coordinates: [77.6, 12.9] }, properties: { osm_type: 'N', osm_id: 8, country: 'India', countrycode: 'IN', ...props } });
+  const indira = f({ type: 'street', name: '100 Feet Road', locality: 'Indiranagar', city: 'Bengaluru', state: 'Karnataka', postcode: '560008' });
+  const metro = f({ osm_key: 'railway', osm_value: 'subway_entrance', type: 'house', name: 'F: BTM Layout 1st stage', street: 'Outer Ring Road', postcode: '560029', state: 'Karnataka' });
+  const btm = f({ osm_value: 'quarter', type: 'locality', name: 'BTM Layout 1st Stage', district: 'New Tavarekere', city: 'Bengaluru', state: 'Karnataka', postcode: '560029' });
+  globalThis.fetch = async (url) => { const q = decodeURIComponent(String(url)).replace(/\+/g, ' ');
+    return { ok: true, json: async () => ({ features: /BTM 1st Stage/.test(q) ? [metro, btm] : /100 Feet/.test(q) ? [indira] : [] }) }; };
+  const line1 = '17, 2nd Floor, 100 Feet Ring Road, opposite Reliance Fresh, KEB Colony, New Gurappana Palya, BTM 1st Stage,';
+  const r = scoreAddress(await osmValidate({ addressLines: [line1], locality: 'Karnataka', postalCode: '560029', regionCode: 'IN' }));
+  const a = adviseCustomer(r, { line1, city: 'Karnataka', postcode: '560029' });
+  assert.match(r.formattedAddress, /BTM Layout 1st Stage/);
+  assert.match(r.formattedAddress, /560029/);
+  assert.equal(a.suggested, null, JSON.stringify(a.suggested));
+  assert.equal(a.level, 'good', JSON.stringify(a.issues) + r.score);
+});

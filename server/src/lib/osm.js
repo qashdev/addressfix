@@ -55,7 +55,7 @@ function mapPhoton(f) {
       road: p.street || (p.type === 'street' ? p.name : undefined),
       area: area || undefined,
       areaName: isArea ? p.name : undefined,
-      building: p.type === 'house' && p.name && !p.housenumber ? p.name : undefined,
+      building: p.type === 'house' && p.name && !p.housenumber && !['railway', 'public_transport', 'highway', 'landuse', 'leisure', 'natural', 'place', 'boundary', 'waterway'].includes(p.osm_key) ? p.name : undefined,
       sublocality: !isArea ? [p.locality, p.district].filter(Boolean).join(', ') || undefined : undefined,
       city: p.city || (['city', 'town', 'village'].includes(p.type) ? p.name : undefined) || p.county || (isArea ? p.state : p.district),
       places: [p.city, p.county, p.district, p.locality, p.state, p.name].filter(Boolean),
@@ -202,17 +202,24 @@ export async function osmValidate(address) {
   // a different street that merely shares the postcode is not a "correction".
   let hit = null;
   let fallback = null;
+  // Rank candidates: same postcode as typed > neighbouring postcode > no postcode > different postcode
+  const pcRank = (h) => {
+    const pc = h.address?.postcode;
+    if (!inputPostcode || !pc) return 1;
+    if (norm(pc) === norm(inputPostcode)) return 3;
+    return nearPostcode(pc, inputPostcode) ? 2 : 0;
+  };
+  let bestRank = -1;
   outer: for (const v of variants) {
     for (const h of (await search(v, cc)) || []) {
       if (!inTypedArea(h, address.locality, inputPostcode, input)) continue; // MG Road in Vijayawada != MG Road in Gurugram
       const b = h.address?.building;
-      if (b && streetLooksTyped(b, input)) { hit = h; break outer; }
       const place = h.address?.road || h.address?.areaName || h.address?.area;
-      if (!place || streetLooksTyped(place, input)) {
-        hit = h;
-        break outer;
-      }
-      fallback ||= h;
+      const ok = (b && streetLooksTyped(b, input)) || !place || streetLooksTyped(place, input);
+      if (!ok) { fallback ||= h; continue; }
+      const rank = pcRank(h);
+      if (rank > bestRank) { hit = h; bestRank = rank; }
+      if (rank === 3 || (!inputPostcode && hit)) break outer;
     }
   }
   const streetMismatch = !hit && !!fallback;
