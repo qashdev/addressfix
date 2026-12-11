@@ -16,6 +16,7 @@ export default function RootLayout({ children }) {
               Address<span className="text-brand">Fix</span>
             </Link>
             <div className="flex items-center gap-5 text-sm text-stone-600">
+              <Link href="/" className="hover:text-stone-900">Home</Link>
               <Link href="/demo" className="hover:text-stone-900">Store demo</Link>
               <Link href="/dashboard" className="hover:text-stone-900">Dashboard</Link>
               <Link href="/admin" className="hover:text-stone-900">TrialShield</Link>

@@ -19,7 +19,7 @@ const r = Router();
 const AMOUNT = 3000; // £30.00
 const fake = new Map(); // when Stripe isn't configured
 
-async function authorise(description) {
+async function authorise(description, name = 'Demo Customer', country = 'GB') {
   if (!stripe) {
     const id = 'pi_sim_' + Date.now();
     fake.set(id, 'requires_capture');
@@ -35,7 +35,7 @@ async function authorise(description) {
     description,
     // Indian Stripe accounts (RBI) require 3-D Secure: send the shopper to Stripe's auth page, then back to the demo
     return_url: `${config.webUrl}/demo`,
-    shipping: { name: 'Demo Customer', address: { line1: description.slice(0, 200), country: 'GB' } },
+    shipping: { name: String(name).slice(0, 100) || 'Demo Customer', address: { line1: description.slice(0, 200), country: String(country || 'GB').toUpperCase() } },
   });
   return { id: pi.id, status: pi.status, redirectUrl: pi.next_action?.redirect_to_url?.url || null };
 }
@@ -63,7 +63,7 @@ r.post('/demo/order', requireApiKey, async (req, res) => {
     await Merchant.updateOne({ _id: m._id }, { $inc: { usageCount: 1 } });
     recordUsage(m.stripeCustomerId);
 
-    let payment = await authorise(`Chai & Co order — ${result.formattedAddress || input}`);
+    let payment = await authorise(`Chai & Co order — ${result.formattedAddress || input}`, req.body.name, req.body.regionCode);
     // Card authorised without extra steps -> capture now if the address is ready to ship
     if (result.decision === 'ship' && payment.status === 'requires_capture') payment = await capture(payment.id);
 

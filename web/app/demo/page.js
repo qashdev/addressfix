@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { api, getToken } from '../../lib/api';
-import AddressForm from '../../components/AddressForm';
+import ShippingForm from '../../components/ShippingForm';
 import AddressResult from '../../components/AddressResult';
 
 const PAY = {
@@ -25,6 +25,8 @@ export default function Demo() {
   const [payment, setPayment] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [form, setForm] = useState({ name: 'Jane Smith', line1: '221b baker stret', line2: '', city: 'london', postcode: 'NW1 6XE', regionCode: 'GB' });
+  const [formKey, setFormKey] = useState(0);
 
   const h = (key = apiKey) => ({ 'x-api-key': key });
 
@@ -41,6 +43,7 @@ export default function Demo() {
       window.history.replaceState({}, '', '/demo');
       const r = JSON.parse(saved);
       sessionStorage.removeItem('af_order');
+      if (r.form) { setForm(r.form); setFormKey((k) => k + 1); }
       setRes(r);
       try {
         let p = await api(`/demo/order/${pi}`, { headers: h(key) });
@@ -52,13 +55,14 @@ export default function Demo() {
     })();
   }, []);
 
-  const pay = async (body) => {
+  const pay = async (body, raw) => {
+    setForm(raw);
     setLoading(true); setError(''); setPayment(null); setRes(null);
     try {
       const r = await api('/demo/order', { body, headers: h() });
       setRes(r); setPayment(r.payment);
       if (r.payment?.redirectUrl) {
-        sessionStorage.setItem('af_order', JSON.stringify({ ...r, payment: undefined }));
+        sessionStorage.setItem('af_order', JSON.stringify({ ...r, payment: undefined, form: raw }));
         setTimeout(() => (window.location.href = r.payment.redirectUrl), 900);
       }
     } catch (e) { setError(e.message); }
@@ -94,8 +98,9 @@ export default function Demo() {
         )}
 
         <div className="card">
-          <p className="mb-3 text-sm text-stone-600">Paying with Stripe test card Visa •••• 4242 (3-D Secure)</p>
-          <AddressForm onSubmit={pay} loading={loading} cta="Pay £30.00" defaultValue="221b baker stret, london NW1 6XE" />
+          <p className="mb-1 font-medium">Delivery address</p>
+          <p className="mb-4 text-xs text-stone-500">Paying with Stripe test card Visa •••• 4242 (3-D Secure)</p>
+          <ShippingForm key={formKey} initial={form} onSubmit={pay} loading={loading} cta="Pay £30.00" />
           {error && <p className="mt-2 text-sm text-rose-600">{error}</p>}
         </div>
 
