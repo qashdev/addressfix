@@ -1,0 +1,21 @@
+name: Extract source
+on:
+  push:
+    paths: ['addressfix.tar.gz']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  extract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          tar -xzf addressfix.tar.gz
+          rsync -a addressfix/ ./
+          rm -rf addressfix
+          git config user.name qashdev
+          git config user.email qasirkhan9852@gmail.com
+          git add -A
+          git diff --cached --quiet || git commit -m "Extract source from addressfix.tar.gz"
+          git push
