@@ -27,7 +27,10 @@ export function adviseCustomer(result, typed = {}) {
   if (missing.includes('House / street number')) issues.push({ kind: 'error', text: 'Add your house or flat number so the courier can find your door.' });
   else if (num?.status === 'unconfirmed') issues.push({ kind: 'tip', text: `We couldn't confirm house number ${num.value} on the map. Please double-check it.` });
   if (pc?.status === 'suspicious') issues.push({ kind: 'warn', text: `Your postcode doesn't match this street. Did you mean ${pc.value}?` });
-  else if (missing.includes('Postcode / ZIP')) issues.push({ kind: 'error', text: 'Add your postcode / ZIP code.' });
+  else if (missing.includes('Postcode / ZIP'))
+    issues.push(typed.postcode
+      ? { kind: 'warn', text: `We couldn't confirm ${typed.postcode} for this address. Please check the PIN / postcode.` }
+      : { kind: 'error', text: 'Add your PIN / postcode.' });
   if (state?.status === 'suspicious' && typed.state)
     issues.push({ kind: 'warn', text: `This address is in ${state.value}, not ${typed.state}. Please check the state.` });
   if (city?.status === 'corrected') issues.push({ kind: 'fix', text: `Did you mean ${city.value}?` });
