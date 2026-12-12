@@ -258,3 +258,10 @@ test('a POI called "MG road" is not a delivery building for line 1 "MG"', async 
   const a = adviseCustomer(r, { line1: 'MG', city: 'Gurugram', state: 'Haryana', postcode: '122001' });
   assert.notEqual(a.level, 'good', JSON.stringify(a.issues) + ' ' + a.score);
 });
+test('wrong-state fallback needs a name match: Sultanganj (Patna) never becomes a place in Surat', async () => {
+  const f = (props) => ({ geometry: { coordinates: [72.8, 21.2] }, properties: { osm_type: 'N', osm_id: 31, country: 'India', countrycode: 'IN', ...props } });
+  const surat = f({ type: 'house', osm_key: 'building', name: 'Pathanwada Tekra', street: 'Navapura', city: 'Surat', state: 'Gujarat', postcode: '395003', housenumber: '3/1025' });
+  globalThis.fetch = async () => ({ ok: true, json: async () => ({ features: [surat] }) });
+  const r = scoreAddress(await osmValidate({ addressLines: ['Sultanganj', 'Himayu Khan Manzil'], locality: 'Patna', administrativeArea: 'Bihar', postalCode: '122001', regionCode: 'IN' }));
+  assert.doesNotMatch(r.formattedAddress || '', /Surat|Gujarat/);
+});

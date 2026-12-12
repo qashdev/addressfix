@@ -257,13 +257,14 @@ export async function osmValidate(address) {
   outer: for (const res of settled) {
     if (res instanceof Error) continue;
     for (const h of res || []) {
-      if (typedState && h.address?.state && !sameState(h.address.state, typedState)) { stateFallback ||= h; continue; } // wrong state
-      if (!inTypedArea(h, address.locality, inputPostcode, input)) continue; // MG Road in Vijayawada != MG Road in Gurugram
       // compare names against what's in the address lines (not the City field: "Gurugram Road" != "Gurugram")
       const b = h.address?.building;
       const place = h.address?.road || h.address?.areaName || h.address?.area;
       const bOk = realName(b) && streetLooksTyped(b, lines[0] || input); // the delivery building must be in address line 1
-      const ok = bOk || !place || streetLooksTyped(place, linesText || input);
+      const nameOk = bOk || (!!place && streetLooksTyped(place, linesText || input));
+      if (typedState && h.address?.state && !sameState(h.address.state, typedState)) { if (nameOk) stateFallback ||= h; continue; } // same place, other state
+      if (!inTypedArea(h, address.locality, inputPostcode, input)) continue; // MG Road in Vijayawada != MG Road in Gurugram
+      const ok = nameOk || !place;
       if (!ok) { fallback ||= h; continue; }
       const rank = pcRank(h) + (bOk ? 4 : 0); // a matched building beats a same-pincode road
       if (rank > bestRank) { hit = h; bestRank = rank; }
