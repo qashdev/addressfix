@@ -11,6 +11,7 @@ export function adviseCustomer(result, typed = {}) {
   const area = comp('sublocality_level_1');
   const building = comp('premise');
   const sector = comp('sublocality_level_2');
+  const line1Off = comp('line1_unmatched');
   const city = comp('locality') || comp('postal_town');
   const state = comp('administrative_area_level_1');
   const pc = comp('postal_code');
@@ -21,6 +22,11 @@ export function adviseCustomer(result, typed = {}) {
   const typedSector = (typed.line1 || '').match(/\bsec(?:tor)?[\s.-]*\d{1,3}[a-z]?\b/i)?.[0];
   if (sector?.status === 'suspicious')
     issues.push({ kind: 'warn', text: `${building?.value || 'This address'} is in ${sector.value}${typedSector ? `, not ${typedSector}` : ''}. Please check the sector.` });
+  const placeName = building?.value || area?.value || road?.value || 'this place';
+  if (line1Off?.status === 'suspicious')
+    issues.push({ kind: 'warn', text: `We couldn't find "${line1Off.value}" at ${placeName}. If it's your building or society name that's fine, otherwise please check address line 1.` });
+  if (city?.status === 'suspicious' && typed.city)
+    issues.push({ kind: 'warn', text: `${placeName === 'this place' ? 'This address' : placeName} is in ${city.value}, not ${typed.city}. Please check the city.` });
   if (area?.status === 'corrected') issues.push({ kind: 'fix', text: `Did you mean ${area.value}?` });
   if (building?.status === 'corrected') issues.push({ kind: 'fix', text: `Did you mean ${building.value}?` });
   if (road?.status === 'corrected') issues.push({ kind: 'fix', text: `Did you mean ${road.value}?` });
@@ -53,7 +59,7 @@ export function adviseCustomer(result, typed = {}) {
   }
   if (sector?.status === 'suspicious' && typedSector) { line1 = line1.replace(typedSector, sector.value); fixes.push(sector.value); }
   const newPostcode = pc?.status === 'suspicious' ? pc.value : typed.postcode || '';
-  const newCity = city?.status === 'corrected' ? city.value : typed.city || '';
+  const newCity = city?.status === 'corrected' || (city?.status === 'suspicious' && typed.city) ? city.value : typed.city || '';
   const newState = state?.status === 'suspicious' && typed.state ? state.value : typed.state || '';
   if (fixes.length || norm(newPostcode) !== norm(typed.postcode) || norm(newCity) !== norm(typed.city) || norm(newState) !== norm(typed.state)) {
     suggested = { line1, city: newCity, state: newState, postcode: newPostcode };

@@ -278,3 +278,17 @@ test('sector must agree: "Platina Tower, Sector 528" is flagged and fixed to Sec
   const ok = adviseCustomer(scoreAddress(await osmValidate({ ...addr, addressLines: ['Platina Tower, Sector 28'] })), { line1: 'Platina Tower, Sector 28', city: 'Gurugram', state: 'Haryana', postcode: '122001' });
   assert.equal(ok.level, 'good', JSON.stringify(ok.issues));
 });
+test('"Sultanganj house no.23" + "Pocket L, Sarita Vihar" + city Gurugram is not good: line 1 and city conflict', async () => {
+  const f = (props) => ({ geometry: { coordinates: [77.29, 28.53] }, properties: { osm_type: 'W', osm_id: 51, country: 'India', countrycode: 'IN', ...props } });
+  const pocketL = f({ type: 'locality', osm_value: 'city_block', name: 'Pocket L', district: 'Sarita Vihar', county: 'South East Delhi', state: 'Delhi', postcode: '110076' });
+  globalThis.fetch = async () => ({ ok: true, json: async () => ({ features: [pocketL] }) });
+  const addr = { addressLines: ['Sultanganj house no.23', 'Pocket L, Sarita Vihar'], locality: 'Gurugram', administrativeArea: 'Delhi', postalCode: '110076', regionCode: 'IN' };
+  const r = scoreAddress(await osmValidate(addr));
+  const a = adviseCustomer(r, { line1: addr.addressLines[0], city: 'Gurugram', state: 'Delhi', postcode: '110076' });
+  assert.notEqual(a.level, 'good', JSON.stringify(a.issues) + ' ' + a.score);
+  assert.ok(a.issues.some((i) => /Sultanganj/.test(i.text)), JSON.stringify(a.issues));
+  assert.ok(a.issues.some((i) => /not Gurugram/.test(i.text)), JSON.stringify(a.issues));
+  // a real line 1 + line 2 pair stays good
+  const ok = adviseCustomer(scoreAddress(await osmValidate({ ...addr, addressLines: ['House 23, Pocket L', 'Sarita Vihar'], locality: 'Delhi' })), { line1: 'House 23, Pocket L', city: 'Delhi', state: 'Delhi', postcode: '110076' });
+  assert.equal(ok.level, 'good', JSON.stringify(ok.issues));
+});

@@ -334,7 +334,21 @@ export async function osmValidate(address) {
     if (streetMismatch) add('sublocality_level_1', areaName, { level: 'UNCONFIRMED_AND_SUSPICIOUS' });
     else add('sublocality_level_1', areaName, { corrected: !typedHas(input, areaName) });
   }
-  add('locality', locality, { corrected: locality && !inNorm.includes(norm(locality)) });
+  // The typed city must be where this place really is ("Pocket L, Sarita Vihar" is in Delhi, not Gurugram)
+  const placeNames = [...(a.places || []), a.city, a.town, a.village, a.county, a.state_district, a.suburb, a.state, locality].filter(Boolean);
+  const wantCity = address.locality ? cityKey(address.locality) : null;
+  const cityConflict = !!wantCity && placeNames.length > 0 &&
+    !placeNames.some((pl) => { const k = cityKey(pl); return k.includes(wantCity) || wantCity.includes(k); });
+  if (cityConflict) add('locality', locality || a.state, { level: 'UNCONFIRMED_AND_SUSPICIOUS' });
+  else add('locality', locality, { corrected: locality && !inNorm.includes(norm(locality)) });
+
+  // Address line 1 must point at this place too: if nothing in line 1 matches it, the match came only from line 2
+  const LINE1_STOP = new Set(['house', 'flat', 'floor', 'near', 'opposite', 'behind', 'next', 'plot', 'shop', 'unit', 'apartment', 'building', 'tower', 'block', 'pocket', 'sector', 'phase', 'number', 'gali', 'lane', 'road', 'street', 'colony', 'nagar', 'apartments', 'residency', 'society', 'enclave', 'heights', 'towers', 'complex', 'manzil', 'bhawan', 'niwas', 'villa', 'floor', 'ground', 'first', 'second', 'third']);
+  const hitWords = words([a.building, a.road, a.area, a.areaName, a.sublocality, ...placeNames].filter(Boolean).join(' '));
+  const line1Words = lines.length > 1 ? words(lines[0]).filter((w) => /^[a-z]{4,}$/.test(w) && !LINE1_STOP.has(w) && !GENERIC.has(w)) : [];
+  const near = (w) => hitWords.some((h) => h === w || (h.length > 3 && 1 - lev(w, h) / Math.max(w.length, h.length) >= 0.75));
+  if (line1Words.length && !line1Words.some(near))
+    add('line1_unmatched', line1Words.map((w) => (lines[0].match(new RegExp(w, 'i')) || [w])[0]).join(' '), { level: 'UNCONFIRMED_AND_SUSPICIOUS' });
   // Sector numbers must agree: "Platina Tower, Sector 528" -> the tower is in Sector 28
   const SECTOR_RE = /\bsec(?:tor)?[\s.-]*(\d{1,3}[a-z]?)\b/gi;
   const typedSectors = [...linesText.matchAll(SECTOR_RE)].map((m) => m[1].toLowerCase());
