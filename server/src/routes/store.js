@@ -44,7 +44,7 @@ r.post('/demo/store/check', limit, async (req, res) => {
 
     const log = await Validation.create({
       merchantId: m._id, input, regionCode, placeId: reputationKey(result),
-      formattedAddress: result.formattedAddress, score: result.score, decision: result.decision,
+      formattedAddress: result.formattedAddress, score: advice.score, decision: result.decision,
       chargedCents: billing.chargedCents, billingNote: billing.note,
       level: advice.level, issues: advice.issues.map((i) => i.text),
       suggested: advice.suggested ? [advice.suggested.line1, advice.suggested.city, advice.suggested.postcode].filter(Boolean).join(', ') : null,
@@ -53,7 +53,7 @@ r.post('/demo/store/check', limit, async (req, res) => {
     await Merchant.updateOne({ _id: m._id }, { $inc: { usageCount: 1 } });
     recordUsage(m.stripeCustomerId);
 
-    res.json({ ...result, advice, billing, validationId: log._id, provider, account: { own, store: m.company } });
+    res.json({ ...result, score: advice.score, matchScore: result.score, advice, billing, validationId: log._id, provider, account: { own, store: m.company } });
   } catch (e) {
     res.status(e.status || 500).json({ error: e.message });
   }

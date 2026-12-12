@@ -46,7 +46,7 @@ r.post('/v1/validate', requireApiKey, async (req, res) => {
     const [log] = await Promise.all([
       Validation.create({
         merchantId: m._id, input, regionCode, placeId: reputationKey(result),
-        formattedAddress: result.formattedAddress, score: result.score, decision: result.decision,
+        formattedAddress: result.formattedAddress, score: advice.score, decision: result.decision,
         chargedCents: billing.chargedCents, billingNote: billing.note,
         level: advice.level, issues: advice.issues.map((i) => i.text), source: 'api',
       }),
@@ -54,7 +54,7 @@ r.post('/v1/validate', requireApiKey, async (req, res) => {
     ]);
     recordUsage(m.stripeCustomerId); // 1 event on the Stripe Billing Meter ($0.20)
 
-    res.json({ ...result, advice, billing, validationId: log._id, mock, provider });
+    res.json({ ...result, score: advice.score, matchScore: result.score, advice, billing, validationId: log._id, mock, provider });
   } catch (e) {
     res.status(e.status || 500).json({ error: e.message });
   }

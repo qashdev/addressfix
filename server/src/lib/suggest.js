@@ -17,6 +17,7 @@ export function adviseCustomer(result, typed = {}) {
   const issues = [];
 
   if (missing.includes('Street')) issues.push({ kind: 'error', text: "We couldn't find this street. Please check the spelling." });
+  if (area?.status === 'corrected') issues.push({ kind: 'fix', text: `Did you mean ${area.value}?` });
   if (building?.status === 'corrected') issues.push({ kind: 'fix', text: `Did you mean ${building.value}?` });
   if (road?.status === 'corrected') issues.push({ kind: 'fix', text: `Did you mean ${road.value}?` });
   if (road?.status === 'suspicious')
@@ -59,7 +60,13 @@ export function adviseCustomer(result, typed = {}) {
     risky: 'This address may not be deliverable',
   }[level];
 
-  return { level, headline, issues, suggested };
+  // Delivery score shown to people: the map-match score minus what we found, kept inside the verdict's band
+  const PENALTY = { error: 30, warn: 20, fix: 12, tip: 4 };
+  const raw = (result.score ?? 0) - issues.reduce((t, i) => t + (PENALTY[i.kind] || 0), 0);
+  const band = { good: [85, 100], check: [60, 84], risky: [5, 59] }[level];
+  const score = Math.round(Math.min(band[1], Math.max(band[0], raw)));
+
+  return { level, headline, issues, suggested, score };
 }
 
 /* Replace the words the customer misspelled with the corrected name, in place.

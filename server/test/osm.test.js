@@ -218,3 +218,19 @@ test('abbreviations are not typos: "Ave NW" == "Avenue Northwest"', async () => 
   assert.ok(!a.issues.some((i) => /Did you mean/.test(i.text)), JSON.stringify(a.issues));
   assert.equal(a.level, 'good');
 });
+test('numbers matter: "Sector 18" never matches "Sector 78 Main Road"', async () => {
+  const { streetLooksTyped } = await import('../src/lib/osm.js');
+  assert.equal(streetLooksTyped('Sector 78 Main Road', 'Sector 18, Noida, 201301'), false);
+  assert.equal(streetLooksTyped('Sector 18', 'Secter 18, Noida'), true);
+  assert.equal(streetLooksTyped('100 Feet Road', '17, 100 Feet Ring Road, BTM'), true);
+});
+test('area typo is flagged with a fix; "Block A" == "A-Block" is not a typo', async () => {
+  const f = (props) => ({ geometry: { coordinates: [77.2, 28.63] }, properties: { osm_type: 'N', osm_id: 11, country: 'India', countrycode: 'IN', ...props } });
+  const cp = f({ type: 'district', osm_value: 'suburb', name: 'Connaught Place', city: 'New Delhi', state: 'Delhi', postcode: '110001' });
+  globalThis.fetch = async () => ({ ok: true, json: async () => ({ features: [cp] }) });
+  const r = scoreAddress(await osmValidate({ addressLines: ['Conaught Plce, Block A'], locality: 'New Delhi', administrativeArea: 'Delhi', postalCode: '110001', regionCode: 'IN' }));
+  const a = adviseCustomer(r, { line1: 'Conaught Plce, Block A', city: 'New Delhi', state: 'Delhi', postcode: '110001' });
+  assert.ok(a.issues.some((i) => /Did you mean Connaught Place/.test(i.text)), JSON.stringify(a.issues));
+  assert.equal(a.suggested.line1, 'Connaught Place, Block A');
+  assert.ok(a.score < 85, 'score ' + a.score);
+});

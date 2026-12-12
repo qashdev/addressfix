@@ -114,6 +114,8 @@ function lev(a, b) {
 const words = (s) => s.toLowerCase().normalize('NFKD').replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter(Boolean);
 export function streetLooksTyped(road, input) {
   const typed = words(input);
+  const nums = words(road).filter((w) => /^\d{1,4}[a-z]?$/.test(w));
+  if (nums.length && /\d/.test(input) && !nums.some((n) => typed.includes(n))) return false;
   // block / pocket / sector letters: "Pocket K" must not match "k-pocket ... Pocket N"
   const rw = words(road);
   for (let i = 0; i < rw.length; i++)
@@ -167,7 +169,18 @@ const ABBR = { st: 'street', rd: 'road', ave: 'avenue', av: 'avenue', blvd: 'bou
   hwy: 'highway', pkwy: 'parkway', ter: 'terrace', cres: 'crescent', nw: 'northwest', ne: 'northeast', sw: 'southwest', se: 'southeast',
   n: 'north', s: 'south', e: 'east', w: 'west', mg: 'mahatmagandhi', nagar: 'nagar', sec: 'sector', ph: 'phase' };
 const abbrNorm = (x = '') => String(x).toLowerCase().normalize('NFKD').replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter(Boolean).map((w) => ABBR[w] || w).join('');
-const typedHas = (input, value) => norm(input).includes(norm(value)) || abbrNorm(input).includes(abbrNorm(value));
+const toks = (x = '') => String(x).toLowerCase().normalize('NFKD').replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter(Boolean).map((w) => ABBR[w] || w);
+const typedHas = (input, value) => {
+  if (norm(input).includes(norm(value)) || abbrNorm(input).includes(abbrNorm(value))) return true;
+  const have = new Set(toks(input));
+  const all = toks(value);
+  const need = all.filter((w) => !GENERIC.has(w)); // "BTM 1st Stage" == "BTM Layout 1st Stage"
+  if (!need.length || !need.every((w) => have.has(w))) return false;
+  // a generic word left out is fine (Layout), a misspelled one is a typo ("stret" -> Street)
+  for (const g of all.filter((w) => GENERIC.has(w) && !have.has(w)))
+    for (const t of have) if (!GENERIC.has(t) && !need.includes(t) && t.length > 2 && 1 - lev(t, g) / Math.max(t.length, g.length) >= 0.6) return false;
+  return true;
+};
 
 const CITY_ALIASES = [['gurgaon', 'gurugram'], ['bangalore', 'bengaluru'], ['bombay', 'mumbai'], ['calcutta', 'kolkata'],
   ['madras', 'chennai'], ['poona', 'pune'], ['newdelhi', 'delhi'], ['trivandrum', 'thiruvananthapuram'], ['mysore', 'mysuru'], ['baroda', 'vadodara']];
@@ -285,7 +298,7 @@ export async function osmValidate(address) {
   let granularity = 'OTHER';
   const buildingMatched = a.building && streetLooksTyped(a.building, input);
   if (buildingMatched) {
-    add('premise', a.building, { corrected: !inNorm.includes(norm(a.building)) });
+    add('premise', a.building, { corrected: !typedHas(input, a.building) });
     if (inputNumber) add('street_number', inputNumber, { level: 'UNCONFIRMED_BUT_PLAUSIBLE' });
     granularity = 'PREMISE';
   } else if (a.house_number) {
@@ -303,7 +316,11 @@ export async function osmValidate(address) {
   else if (a.road && streetMismatch) add('route', a.road, { level: 'UNCONFIRMED_AND_SUSPICIOUS' });
   else if (a.road) add('route', a.road, { corrected: !typedHas(input, a.road) });
   // Area-based addressing (India "Pocket K, Sarita Vihar", Japan blocks, etc.): the area replaces the street
-  if (!a.road && a.area) add('sublocality_level_1', a.area, { level: streetMismatch ? 'UNCONFIRMED_AND_SUSPICIOUS' : 'CONFIRMED' });
+  if (!a.road && a.area) {
+    const areaName = a.areaName || a.area.split(',')[0];
+    if (streetMismatch) add('sublocality_level_1', areaName, { level: 'UNCONFIRMED_AND_SUSPICIOUS' });
+    else add('sublocality_level_1', areaName, { corrected: !typedHas(input, areaName) });
+  }
   add('locality', locality, { corrected: locality && !inNorm.includes(norm(locality)) });
   if (stateWrong) add('administrative_area_level_1', a.state, { level: 'UNCONFIRMED_AND_SUSPICIOUS' });
   else add('administrative_area_level_1', a.state, { level: 'CONFIRMED', added: !typedState });
