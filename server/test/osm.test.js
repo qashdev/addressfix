@@ -250,3 +250,11 @@ test('a 2-letter place called "MG" is not a delivery building', async () => {
   const a = adviseCustomer(r, { line1: 'MG', city: 'Gurugram', state: 'Haryana', postcode: '122001' });
   assert.notEqual(a.level, 'good', JSON.stringify(a.issues) + ' ' + a.score);
 });
+test('a POI called "MG road" is not a delivery building for line 1 "MG"', async () => {
+  const f = (props) => ({ geometry: { coordinates: [77.08, 28.48] }, properties: { osm_type: 'N', osm_id: 23, country: 'India', countrycode: 'IN', ...props } });
+  const mgr = f({ osm_key: 'tourism', osm_value: 'caravan_site', type: 'house', name: 'MG road', street: 'Mehrauli-Gurgaon Road', locality: 'HUDA', district: 'Sector 17', state: 'Haryana', postcode: '122001' });
+  globalThis.fetch = async () => ({ ok: true, json: async () => ({ features: [mgr] }) });
+  const r = scoreAddress(await osmValidate({ addressLines: ['MG', 'Bristol Chowk, Sector 28'], locality: 'Gurugram', administrativeArea: 'Haryana', postalCode: '122001', regionCode: 'IN' }));
+  const a = adviseCustomer(r, { line1: 'MG', city: 'Gurugram', state: 'Haryana', postcode: '122001' });
+  assert.notEqual(a.level, 'good', JSON.stringify(a.issues) + ' ' + a.score);
+});

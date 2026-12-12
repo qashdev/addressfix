@@ -187,7 +187,7 @@ const typedHas = (input, value) => {
 const LANDMARK = /\b(chowk|chauraha|circle|junction|crossing|roundabout|metro|station|stop|flyover|signal|toll|gate|chowraha|tiraha|bus stand|depot)\b/i;
 
 // "MG" or "17" is not a building name; need at least 4 letters
-const realName = (n) => !!n && n.replace(/[^a-z]/gi, '').length >= 4;
+const realName = (n) => !!n && words(n).filter((w) => !GENERIC.has(w) && !/^\d+$/.test(w)).join('').replace(/[^a-z]/g, '').length >= 4; // "MG road" -> "mg" -> no
 
 const CITY_ALIASES = [['gurgaon', 'gurugram'], ['bangalore', 'bengaluru'], ['bombay', 'mumbai'], ['calcutta', 'kolkata'],
   ['madras', 'chennai'], ['poona', 'pune'], ['newdelhi', 'delhi'], ['trivandrum', 'thiruvananthapuram'], ['mysore', 'mysuru'], ['baroda', 'vadodara']];
