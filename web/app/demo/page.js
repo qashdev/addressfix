@@ -44,7 +44,7 @@ function Checkout({ onChecked, preset }) {
     const key = JSON.stringify(form);
     if (!form.line1.trim() || key === lastSent.current) return;
     lastSent.current = key;
-    setChecking(true); setError(''); setPayment(null); setConfirmRisky(false);
+    setChecking(true); setError(''); setPayment(null); setConfirmRisky(false); setCheck(null); // never show the previous address's result
     try {
       const r = await api('/demo/store/check', { body: form });
       setCheck(r);
@@ -138,6 +138,12 @@ function Checkout({ onChecked, preset }) {
         {error && <p className="text-sm text-rose-600">{error}</p>}
       </div>
 
+      {checking && !a && (
+        <div className="flex items-center gap-3 rounded-2xl border border-stone-200 bg-white p-4 text-sm text-stone-600">
+          <span className="h-5 w-5 animate-spin rounded-full border-2 border-stone-300 border-t-brand" />
+          Checking your address on the map…
+        </div>
+      )}
       {a && (
         <div className={`rounded-2xl border p-4 ${L.box}`}>
           <div className="flex items-center gap-3">

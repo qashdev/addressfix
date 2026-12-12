@@ -31,7 +31,7 @@ const OSM_TYPE = { N: 'node', W: 'way', R: 'relation' };
 
 async function photonSearch(q, cc) {
   const params = new URLSearchParams({ q, limit: '5', lang: 'en' });
-  const res = await fetch(`${PHOTON}/api/?${params}`, { headers: { 'User-Agent': UA } });
+  const res = await fetch(`${PHOTON}/api/?${params}`, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(5000) });
   if (!res.ok) {
     const body = await res.text().catch(() => '');
     throw Object.assign(new Error(`Photon ${res.status} ${body.slice(0, 80)}`), { status: 502 });
@@ -80,7 +80,7 @@ async function nominatimOne(q, cc) {
   return h || null;
 }
 
-async function search(q, cc) {
+async function search(q, cc, allowFallback = true) {
   const key = `${cc}|${q}`;
   if (cache.has(key)) return cache.get(key);
   let hit;
@@ -88,6 +88,7 @@ async function search(q, cc) {
     hit = await photonSearch(q, cc);
   } catch (e1) {
     console.error('[photon]', e1.message, e1.cause?.code || '');
+    if (!allowFallback) throw e1; // only the first search may use the slow (1 req/s) Nominatim backup
     try {
       hit = await nominatimSearch(q, cc);
     } catch (e2) {
@@ -250,8 +251,12 @@ export async function osmValidate(address) {
     return nearPostcode(pc, inputPostcode) ? 2 : 0;
   };
   let bestRank = -1;
-  outer: for (const v of variants) {
-    for (const h of (await search(v, cc)) || []) {
+  // All searches run in parallel (was one after another: up to ~16 round trips), then ranked in order
+  const settled = await Promise.all(variants.slice(0, 14).map((v, i) => search(v, cc, i === 0).catch((e) => e)));
+  if (settled.length && settled.every((r) => r instanceof Error)) throw settled[0];
+  outer: for (const res of settled) {
+    if (res instanceof Error) continue;
+    for (const h of res || []) {
       if (typedState && h.address?.state && !sameState(h.address.state, typedState)) { stateFallback ||= h; continue; } // wrong state
       if (!inTypedArea(h, address.locality, inputPostcode, input)) continue; // MG Road in Vijayawada != MG Road in Gurugram
       // compare names against what's in the address lines (not the City field: "Gurugram Road" != "Gurugram")
