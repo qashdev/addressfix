@@ -25,6 +25,8 @@ r.post('/billing/setup', express.json(), requireUser, async (req, res) => {
     customer: await ensureCustomer(m),
     payment_method_types: ['card'],
     currency: 'usd',
+    billing_address_collection: 'required', // Indian Stripe accounts: export invoices need customer name + address
+    customer_update: { address: 'auto', name: 'auto' },
     metadata: { merchantId: String(m._id) },
     setup_intent_data: { metadata: { merchantId: String(m._id) }, description: 'AddressFix pay-as-you-go: $0.20 per address check, charged every $1' },
     success_url: `${config.webUrl}/dashboard?setup={CHECKOUT_SESSION_ID}`,

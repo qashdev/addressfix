@@ -2,7 +2,7 @@ import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
 import { Merchant } from '../models.js';
 import { stripe } from './stripe.js';
-import { startSubscription } from './billing.js';
+import { ensureCustomerAddress, startSubscription } from './billing.js';
 
 let cached = null;
 
@@ -37,6 +37,13 @@ export async function getDemoMerchant() {
     } catch (e) {
       console.error('[demo merchant stripe]', e.message);
     }
+  }
+  // Demo store's billing details (required on export invoices from an Indian Stripe account)
+  if (stripe && m.stripeCustomerId) {
+    await ensureCustomerAddress(m, null, {
+      name: 'Chai & Co (demo store)',
+      address: { line1: '221B Baker Street', city: 'London', postal_code: 'NW1 6XE', country: 'GB' },
+    }).catch((e) => console.error('[demo address]', e.message));
   }
   cached = m._id;
   return m;

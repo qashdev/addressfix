@@ -49,6 +49,7 @@ export async function startSubscription(m, paymentMethodId) {
     });
   }
   const pm = await stripe.paymentMethods.retrieve(paymentMethodId);
+  await ensureCustomerAddress(m, pm);
   m.subscriptionId = sub.id;
   m.paymentMethodId = paymentMethodId;
   m.cardBrand = pm.card?.brand;
@@ -56,6 +57,19 @@ export async function startSubscription(m, paymentMethodId) {
   m.status = sub.status === 'active' ? 'active' : 'pending';
   await m.save();
   return sub;
+}
+
+/** Indian Stripe accounts need a customer name + address on export (USD) invoices. Copy it from the card if missing. */
+export async function ensureCustomerAddress(m, pm, fallback) {
+  const c = await stripe.customers.retrieve(m.stripeCustomerId);
+  if (c.address?.line1 && c.name) return;
+  const bd = pm?.billing_details || {};
+  const address = bd.address?.line1 ? bd.address : fallback?.address;
+  if (!address?.line1) return;
+  await stripe.customers.update(m.stripeCustomerId, {
+    name: c.name || bd.name || fallback?.name || m.company || m.email,
+    address: { line1: address.line1, line2: address.line2 || undefined, city: address.city || undefined, state: address.state || undefined, postal_code: address.postal_code || undefined, country: address.country },
+  });
 }
 
 /** Mirrors a Stripe invoice into our Charge collection (from webhooks or a sync). */
