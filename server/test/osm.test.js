@@ -265,3 +265,16 @@ test('wrong-state fallback needs a name match: Sultanganj (Patna) never becomes 
   const r = scoreAddress(await osmValidate({ addressLines: ['Sultanganj', 'Himayu Khan Manzil'], locality: 'Patna', administrativeArea: 'Bihar', postalCode: '122001', regionCode: 'IN' }));
   assert.doesNotMatch(r.formattedAddress || '', /Surat|Gujarat/);
 });
+test('sector must agree: "Platina Tower, Sector 528" is flagged and fixed to Sector 28', async () => {
+  const f = (props) => ({ geometry: { coordinates: [77.08, 28.48] }, properties: { osm_type: 'N', osm_id: 41, country: 'India', countrycode: 'IN', ...props } });
+  const platina = f({ osm_key: 'building', type: 'house', name: 'Platina Tower', street: 'Link to Faridabad Road', locality: 'DLF Phase 1', district: 'Sector 28', county: 'Gurugram', state: 'Haryana', postcode: '122002' });
+  globalThis.fetch = async () => ({ ok: true, json: async () => ({ features: [platina] }) });
+  const addr = { addressLines: ['Platina Tower, Sector 528'], locality: 'Gurugram', administrativeArea: 'Haryana', postalCode: '122001', regionCode: 'IN' };
+  const r = scoreAddress(await osmValidate(addr));
+  const a = adviseCustomer(r, { line1: 'Platina Tower, Sector 528', city: 'Gurugram', state: 'Haryana', postcode: '122001' });
+  assert.notEqual(a.level, 'good', JSON.stringify(a.issues) + ' ' + a.score);
+  assert.ok(a.issues.some((i) => /Sector 28, not Sector 528/.test(i.text)), JSON.stringify(a.issues));
+  assert.equal(a.suggested.line1, 'Platina Tower, Sector 28');
+  const ok = adviseCustomer(scoreAddress(await osmValidate({ ...addr, addressLines: ['Platina Tower, Sector 28'] })), { line1: 'Platina Tower, Sector 28', city: 'Gurugram', state: 'Haryana', postcode: '122001' });
+  assert.equal(ok.level, 'good', JSON.stringify(ok.issues));
+});

@@ -10,6 +10,7 @@ export function adviseCustomer(result, typed = {}) {
   const road = comp('route');
   const area = comp('sublocality_level_1');
   const building = comp('premise');
+  const sector = comp('sublocality_level_2');
   const city = comp('locality') || comp('postal_town');
   const state = comp('administrative_area_level_1');
   const pc = comp('postal_code');
@@ -17,6 +18,9 @@ export function adviseCustomer(result, typed = {}) {
   const issues = [];
 
   if (missing.includes('Street')) issues.push({ kind: 'error', text: "We couldn't find this street. Please check the spelling." });
+  const typedSector = (typed.line1 || '').match(/\bsec(?:tor)?[\s.-]*\d{1,3}[a-z]?\b/i)?.[0];
+  if (sector?.status === 'suspicious')
+    issues.push({ kind: 'warn', text: `${building?.value || 'This address'} is in ${sector.value}${typedSector ? `, not ${typedSector}` : ''}. Please check the sector.` });
   if (area?.status === 'corrected') issues.push({ kind: 'fix', text: `Did you mean ${area.value}?` });
   if (building?.status === 'corrected') issues.push({ kind: 'fix', text: `Did you mean ${building.value}?` });
   if (road?.status === 'corrected') issues.push({ kind: 'fix', text: `Did you mean ${road.value}?` });
@@ -47,6 +51,7 @@ export function adviseCustomer(result, typed = {}) {
     const fixed = replaceFuzzy(line1, c.value);
     if (fixed && fixed !== line1) { line1 = fixed; fixes.push(c.value); }
   }
+  if (sector?.status === 'suspicious' && typedSector) { line1 = line1.replace(typedSector, sector.value); fixes.push(sector.value); }
   const newPostcode = pc?.status === 'suspicious' ? pc.value : typed.postcode || '';
   const newCity = city?.status === 'corrected' ? city.value : typed.city || '';
   const newState = state?.status === 'suspicious' && typed.state ? state.value : typed.state || '';

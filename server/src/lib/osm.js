@@ -335,6 +335,14 @@ export async function osmValidate(address) {
     else add('sublocality_level_1', areaName, { corrected: !typedHas(input, areaName) });
   }
   add('locality', locality, { corrected: locality && !inNorm.includes(norm(locality)) });
+  // Sector numbers must agree: "Platina Tower, Sector 528" -> the tower is in Sector 28
+  const SECTOR_RE = /\bsec(?:tor)?[\s.-]*(\d{1,3}[a-z]?)\b/gi;
+  const typedSectors = [...linesText.matchAll(SECTOR_RE)].map((m) => m[1].toLowerCase());
+  const placeText = [a.sublocality, a.area, a.road, ...(a.places || [])].filter(Boolean).join(' ');
+  const realSectors = [...placeText.matchAll(SECTOR_RE)].map((m) => m[1].toLowerCase());
+  if (typedSectors.length && realSectors.length && !typedSectors.some((t) => realSectors.includes(t)))
+    add('sublocality_level_2', `Sector ${realSectors[0].toUpperCase()}`, { level: 'UNCONFIRMED_AND_SUSPICIOUS' });
+
   if (stateWrong) add('administrative_area_level_1', a.state, { level: 'UNCONFIRMED_AND_SUSPICIOUS' });
   else add('administrative_area_level_1', a.state, { level: 'CONFIRMED', added: !typedState });
 

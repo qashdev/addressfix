@@ -17,15 +17,6 @@ const PAY = {
   requires_payment_method: ['border-rose-300 bg-rose-50', '✗ Card verification failed. No money was taken.'],
 };
 const START = { name: 'Qasir Khan', line1: 'Platina Tower, MG Road', line2: 'Bristol Chowk, Sector 28', city: 'Gurugram', state: 'Haryana', postcode: '122001', regionCode: 'IN' };
-const PRESETS = [
-  ['Hackathon venue (looks good)', START],
-  ['Wrong state', { ...START, state: 'Karnataka' }],
-  ['Indian pocket address', { name: 'Qasir Khan', line1: 'sarita vihar k-pocket k-83', line2: '', city: 'Delhi', state: 'Delhi', postcode: '110076', regionCode: 'IN' }],
-  ['Missing house number', { name: 'Qasir Khan', line1: 'sarita vihar k-pocket', line2: '', city: 'Delhi', state: 'Delhi', postcode: '110076', regionCode: 'IN' }],
-  ['UK typo', { name: 'Jane Smith', line1: '221b baker stret', line2: 'Flat 2', city: 'London', state: '', postcode: 'NW1 6XE', regionCode: 'GB' }],
-  ['Street does not exist', { name: 'Jane Smith', line1: '221b bjhfgyr stret', line2: '', city: 'London', state: '', postcode: 'NW1 6XE', regionCode: 'GB' }],
-  ['US address', { name: 'John Doe', line1: '1600 Pennsylvania Ave NW', line2: '', city: 'Washington', state: 'District of Columbia', postcode: '20500', regionCode: 'US' }],
-];
 
 /* ---------------- Customer side ---------------- */
 function Checkout({ onChecked, preset }) {
@@ -203,7 +194,6 @@ function Checkout({ onChecked, preset }) {
 export default function StoreDemo() {
   const [me, setMe] = useState(undefined);
   const [ledger, setLedger] = useState(null);
-  const [preset, setPreset] = useState(null);
   useEffect(() => {
     if (!getToken()) { setMe(null); return; }
     api('/auth/me').then(setMe).catch(() => setMe(null));
@@ -241,7 +231,7 @@ export default function StoreDemo() {
       )}
 
       <div className="grid gap-6 lg:grid-cols-[1fr_340px]">
-        <Checkout onChecked={loadLedger} preset={preset} />
+        <Checkout onChecked={loadLedger} />
         <div className="space-y-4">
           <div className="card space-y-3 text-sm">
             <p className="font-semibold">🏪 Store owner view: Stripe billing</p>
@@ -264,12 +254,6 @@ export default function StoreDemo() {
               </>
             )}
             {me ? <Link href="/dashboard" className="btn block text-center">Open Dashboard →</Link> : <Link href="/signup" className="btn block text-center">Get your API key</Link>}
-          </div>
-          <div className="card space-y-1.5 text-xs text-stone-600">
-            <p className="font-semibold text-stone-800">Try these (click to fill)</p>
-            {PRESETS.map(([label, form]) => (
-              <button key={label} onClick={() => setPreset({ form, t: Date.now() })} className="block w-full rounded-md border border-stone-200 px-2 py-1.5 text-left hover:bg-stone-50">{label}</button>
-            ))}
           </div>
         </div>
       </div>
