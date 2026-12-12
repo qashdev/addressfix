@@ -19,13 +19,12 @@ export default function Nav() {
       {link('/demo', 'Store demo')}
       {link('/docs', 'API docs')}
       {authed && link('/dashboard', 'Dashboard')}
-      {link('/admin', 'TrialShield')}
       {authed ? (
         <button className="hover:text-stone-900" onClick={() => { logout(); window.location.href = '/'; }}>Log out</button>
       ) : (
         <>
           {link('/login', 'Log in')}
-          <Link href="/signup" className="btn">Sign up: 1 month free</Link>
+          <Link href="/signup" className="btn">Get API key</Link>
         </>
       )}
     </div>

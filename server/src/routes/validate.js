@@ -41,18 +41,18 @@ r.post('/v1/validate', requireApiKey, async (req, res) => {
     const { input, regionCode, result, mock, provider } = await runValidation(req.body);
     const m = req.merchant;
 
-    const billing = await chargeCheck(m);
+    const billing = chargeCheck();
     const advice = adviseCustomer(result, {});
     const [log] = await Promise.all([
       Validation.create({
         merchantId: m._id, input, regionCode, placeId: reputationKey(result),
         formattedAddress: result.formattedAddress, score: result.score, decision: result.decision,
-        chargedCents: billing.chargedCents, balanceAfterCents: billing.balanceCents, billingNote: billing.note,
+        chargedCents: billing.chargedCents, billingNote: billing.note,
         level: advice.level, issues: advice.issues.map((i) => i.text), source: 'api',
       }),
       Merchant.updateOne({ _id: m._id }, { $inc: { usageCount: 1 } }),
     ]);
-    recordUsage(m.stripeCustomerId); // Stripe Billing meter (free during trial)
+    recordUsage(m.stripeCustomerId); // 1 event on the Stripe Billing Meter ($0.20)
 
     res.json({ ...result, advice, billing, validationId: log._id, mock, provider });
   } catch (e) {

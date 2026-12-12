@@ -18,30 +18,73 @@ const ORDER = {
   requires_payment_method: ['bg-rose-100 text-rose-800', 'Card failed'],
 };
 
-/** Billing summary: balance, price per check, totals */
-export function BillingCard({ ledger, onTopup }) {
+const CHARGE = {
+  paid: ['bg-emerald-100 text-emerald-800', 'Paid'],
+  open: ['bg-sky-100 text-sky-800', 'Charging…'],
+  draft: ['bg-stone-100 text-stone-700', 'Draft'],
+  payment_failed: ['bg-rose-100 text-rose-800', 'Payment failed'],
+};
+
+/** Stripe billing: card on file, unbilled usage vs the $1 threshold, auto-charges */
+export function BillingCard({ ledger, onAddCard }) {
   const t = ledger.totals;
+  const pct = Math.min(100, Math.round(((ledger.unbilledCents || 0) / ledger.thresholdCents) * 100));
   return (
-    <div className="card">
-      <div className="flex flex-wrap items-start justify-between gap-4">
+    <div className="card space-y-4">
+      <div className="flex flex-wrap items-start justify-between gap-6">
         <div>
-          <p className="label">API balance (test credit)</p>
-          <p className="text-3xl font-semibold">{money(ledger.balanceCents)}</p>
-          <p className="text-xs text-stone-500">Mirrored in Stripe as a Billing credit grant</p>
+          <p className="label">Payment method</p>
+          {ledger.card ? (
+            <p className="text-lg font-semibold capitalize">{ledger.card.brand} •••• {ledger.card.last4}</p>
+          ) : (
+            <button className="btn mt-1" onClick={onAddCard}>Add a card ($0 today)</button>
+          )}
+          <p className="text-xs text-stone-500">Saved with Stripe Checkout (setup mode)</p>
         </div>
         <div>
-          <p className="label">Price per address check</p>
-          <p className="text-3xl font-semibold">{money(ledger.unitCents)}</p>
-          <p className="text-xs text-stone-500">Taken from balance first, then free trial, then billed monthly</p>
+          <p className="label">Price</p>
+          <p className="text-lg font-semibold">{money(ledger.unitCents)} per check</p>
+          <p className="text-xs text-stone-500">Stripe Billing Meter</p>
         </div>
-        {onTopup && <button className="btn-ghost" onClick={onTopup}>Reset test balance to $50</button>}
+        <div className="min-w-[240px] flex-1">
+          <p className="label">Unbilled usage → auto-charge at {money(ledger.thresholdCents)}</p>
+          <p className="text-lg font-semibold">{money(ledger.unbilledCents)} <span className="text-sm font-normal text-stone-500">of {money(ledger.thresholdCents)}</span></p>
+          <div className="mt-1 h-2 overflow-hidden rounded-full bg-stone-200"><div className="h-full rounded-full bg-brand transition-all" style={{ width: pct + '%' }} /></div>
+          <p className="mt-1 text-xs text-stone-500">Stripe billing threshold{ledger.unbilledSource === 'stripe' ? ' · live from Stripe' : ''}</p>
+        </div>
       </div>
-      <div className="mt-4 grid grid-cols-2 gap-2 text-center md:grid-cols-5">
-        {[['API calls', t.checks], ['Total charged', money(t.spentCents)], ['Orders placed', t.orders || 0], ['Risky addresses caught', t.risky], ['Losses avoided*', money(t.savedCents)]].map(([l, v]) => (
+
+      <div>
+        <p className="mb-2 text-sm font-medium">Auto-charges on your card</p>
+        {ledger.charges.length === 0 ? (
+          <p className="text-sm text-stone-500">None yet. After {Math.round(ledger.thresholdCents / ledger.unitCents)} checks ({money(ledger.thresholdCents)}), Stripe charges your card automatically.</p>
+        ) : (
+          <div className="space-y-1.5">
+            {ledger.charges.map((c) => {
+              const C = CHARGE[c.status] || ['bg-stone-100 text-stone-700', c.status];
+              return (
+                <div key={c.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-stone-200 px-3 py-2 text-sm">
+                  <span>
+                    <b>{money(c.amountCents)}</b> {c.reason === 'subscription_threshold' ? 'auto-charged: threshold reached' : 'monthly invoice'}
+                    <span className="ml-2 text-xs text-stone-500">{new Date(c.at).toLocaleString()}</span>
+                  </span>
+                  <span className="flex items-center gap-2">
+                    <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${C[0]}`}>{C[1]}</span>
+                    {c.url && <a href={c.url} target="_blank" rel="noreferrer" className="text-xs text-brand underline">Stripe invoice</a>}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      <div className="grid grid-cols-2 gap-2 text-center md:grid-cols-5">
+        {[['API calls', t.checks], ['Metered total', money(t.meteredCents)], ['Paid to date', money(ledger.paidCents)], ['Risky addresses caught', t.risky], ['Losses avoided*', money(t.savedCents)]].map(([l, v]) => (
           <div key={l} className="rounded-lg bg-stone-50 p-2"><p className="text-lg font-semibold">{v}</p><p className="text-[11px] text-stone-500">{l}</p></div>
         ))}
       </div>
-      <p className="mt-2 text-[11px] text-stone-400">*Risky addresses caught × $17.20, the average cost of a failed delivery.</p>
+      <p className="text-[11px] text-stone-400">*Risky addresses caught × $17.20, the average cost of a failed delivery.</p>
     </div>
   );
 }
@@ -77,10 +120,8 @@ export function LiveCalls({ ledger, onFeedback, live = true }) {
                 {r.issues?.length > 0 && <p className="text-xs text-stone-600">{r.issues.join(' · ')}</p>}
                 <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-stone-100 pt-2 text-xs">
                   <span>
-                    <span className={r.chargedCents ? 'font-semibold text-rose-700' : 'font-semibold text-emerald-700'}>
-                      {r.chargedCents ? `−${money(r.chargedCents)}` : '$0.00'}
-                    </span>{' '}
-                    <span className="text-stone-500">{r.note}{r.balanceAfterCents != null && r.note === 'Deducted from balance' ? ` · balance ${money(r.balanceAfterCents)}` : ''}</span>
+                    <span className="font-semibold text-stone-800">+{money(r.chargedCents)}</span>{' '}
+                    <span className="text-stone-500">{r.note}</span>
                   </span>
                   {onFeedback && (
                     <span className="flex items-center gap-1">

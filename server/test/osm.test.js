@@ -194,3 +194,19 @@ test('venue: Platina Tower building (122002) beats "Gurugram Road" (122001) that
   const r = scoreAddress(await osmValidate(addr));
   assert.match(r.formattedAddress, /Platina Tower/);
 });
+test('State: right state passes, wrong state is flagged with the real state', async () => {
+  const f = (props) => ({ geometry: { coordinates: [77.08, 28.48] }, properties: { osm_type: 'N', osm_id: 5, country: 'India', countrycode: 'IN', ...props } });
+  const platina = f({ osm_key: 'building', type: 'house', name: 'Platina Tower', street: 'Link to Faridabad Road', locality: 'DLF Phase 1', district: 'Sector 28', county: 'Gurugram', state: 'Haryana', postcode: '122002' });
+  globalThis.fetch = async () => ({ ok: true, json: async () => ({ features: [platina] }) });
+  const base = { addressLines: ['Platina Tower, MG Road'], locality: 'Gurugram', postalCode: '122001', regionCode: 'IN' };
+  const ok = scoreAddress(await osmValidate({ ...base, administrativeArea: 'Haryana' }));
+  const okA = adviseCustomer(ok, { line1: 'Platina Tower, MG Road', city: 'Gurugram', state: 'Haryana', postcode: '122001' });
+  assert.equal(okA.level, 'good', JSON.stringify(okA.issues));
+  const codeOk = scoreAddress(await osmValidate({ ...base, administrativeArea: 'HR' }));
+  assert.ok(codeOk.score >= 85);
+  const bad = scoreAddress(await osmValidate({ ...base, administrativeArea: 'Karnataka' }));
+  const badA = adviseCustomer(bad, { line1: 'Platina Tower, MG Road', city: 'Gurugram', state: 'Karnataka', postcode: '122001' });
+  assert.ok(badA.issues.some((i) => /in Haryana, not Karnataka/.test(i.text)), JSON.stringify(badA.issues));
+  assert.equal(badA.suggested.state, 'Haryana');
+  assert.notEqual(badA.level, 'good');
+});

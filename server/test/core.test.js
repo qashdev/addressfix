@@ -1,8 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { scoreAddress } from '../src/lib/score.js';
-import { normalizeEmail, isDisposable } from '../src/lib/email.js';
-import { computeRisk } from '../src/lib/trialRisk.js';
 import { googleValidate } from '../src/lib/google.js';
 
 const good = {
@@ -35,22 +33,6 @@ test('route-level address with missing number must be fixed', () => {
   assert.ok(r.reasons.includes('Missing: House / street number'));
 });
 
-test('email aliases collapse to the same inbox', () => {
-  assert.equal(normalizeEmail('Qasir.Khan+trial3@gmail.com'), 'qasirkhan@gmail.com');
-  assert.equal(normalizeEmail('q.k@googlemail.com'), 'qk@gmail.com');
-  assert.equal(normalizeEmail('anna+x@outlook.com'), 'anna@outlook.com');
-  assert.ok(isDisposable('a@mailinator.com'));
-  assert.ok(!isDisposable('a@himotechglobal.com'));
-});
-
-test('TrialShield decisions', () => {
-  assert.equal(computeRisk({ ipCount24h: 0 }).decision, 'trial');
-  assert.equal(computeRisk({ deviceReuse: true, ipCount24h: 0 }).decision, 'verify');
-  assert.equal(computeRisk({ disposable: true, ipCount24h: 2 }).decision, 'verify');
-  assert.equal(computeRisk({ ipCount24h: 2 }).decision, 'trial'); // a shared office alone is fine
-  assert.ok(!JSON.stringify(computeRisk({ emailAlias: true, deviceReuse: true, ipCount24h: 0 })).match(/abus|fraud/i)); // never accusing
-});
-
 test('mock mode returns a google-shaped result', async () => {
   const raw = await googleValidate({ addressLines: 'Baker Street, London', regionCode: 'GB' });
   const r = scoreAddress(raw);
@@ -69,4 +51,11 @@ test('failed delivery history downgrades a shippable address', () => {
   const ok = applyReputation(base, { delivered: 3, failed: 0, merchants: ['a'] });
   assert.equal(ok.decision, 'ship');
   assert.equal(applyReputation(base, null).history, null);
+});
+
+import { chargeCheck } from '../src/lib/billing.js';
+test('pay-as-you-go: every check is metered at $0.20, threshold is $1 (5 checks)', () => {
+  const b = chargeCheck();
+  assert.equal(b.chargedCents, 20);
+  assert.equal(100 / b.chargedCents, 5);
 });

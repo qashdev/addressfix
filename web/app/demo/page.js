@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { api, getToken } from '../../lib/api';
 import { LEVEL, money } from '../../components/LiveCalls';
+import { STATES, STATE_LABEL, postcodeLabel } from '../../lib/regions';
 import { COUNTRIES } from '../../components/AddressForm';
 import { ScoreRing } from '../../components/AddressResult';
 
@@ -15,10 +16,19 @@ const PAY = {
   canceled: ['border-stone-300 bg-stone-100', '↩︎ Order cancelled. The hold was released and the customer was never charged.'],
   requires_payment_method: ['border-rose-300 bg-rose-50', '✗ Card verification failed. No money was taken.'],
 };
-const START = { name: 'Jane Smith', line1: '221b baker stret', line2: '', city: 'london', postcode: 'NW1 6XE', regionCode: 'GB' };
+const START = { name: 'Qasir Khan', line1: 'Platina Tower, MG Road', line2: 'Bristol Chowk, Sector 28', city: 'Gurugram', state: 'Haryana', postcode: '122001', regionCode: 'IN' };
+const PRESETS = [
+  ['Hackathon venue (looks good)', START],
+  ['Wrong state', { ...START, state: 'Karnataka' }],
+  ['Indian pocket address', { name: 'Qasir Khan', line1: 'sarita vihar k-pocket k-83', line2: '', city: 'Delhi', state: 'Delhi', postcode: '110076', regionCode: 'IN' }],
+  ['Missing house number', { name: 'Qasir Khan', line1: 'sarita vihar k-pocket', line2: '', city: 'Delhi', state: 'Delhi', postcode: '110076', regionCode: 'IN' }],
+  ['UK typo', { name: 'Jane Smith', line1: '221b baker stret', line2: 'Flat 2', city: 'London', state: '', postcode: 'NW1 6XE', regionCode: 'GB' }],
+  ['Street does not exist', { name: 'Jane Smith', line1: '221b bjhfgyr stret', line2: '', city: 'London', state: '', postcode: 'NW1 6XE', regionCode: 'GB' }],
+  ['US address', { name: 'John Doe', line1: '1600 Pennsylvania Ave NW', line2: '', city: 'Washington', state: 'District of Columbia', postcode: '20500', regionCode: 'US' }],
+];
 
 /* ---------------- Customer side ---------------- */
-function Checkout({ onChecked }) {
+function Checkout({ onChecked, preset }) {
   const [f, setF] = useState(START);
   const [check, setCheck] = useState(null);
   const [checking, setChecking] = useState(false);
@@ -28,6 +38,7 @@ function Checkout({ onChecked }) {
   const [confirmRisky, setConfirmRisky] = useState(false);
   const timer = useRef(null);
   const lastSent = useRef('');
+  useEffect(() => { if (preset) { setF(preset.form); lastSent.current = ''; runCheck(preset.form); } }, [preset]); // eslint-disable-line
 
   const runCheck = useCallback(async (form) => {
     const key = JSON.stringify(form);
@@ -61,7 +72,7 @@ function Checkout({ onChecked }) {
   }, []);
 
   const update = (k) => (e) => {
-    const next = { ...f, [k]: e.target.value };
+    const next = { ...f, [k]: e.target.value, ...(k === 'regionCode' && { state: '' }) };
     setF(next);
     clearTimeout(timer.current);
     if (k !== 'name') timer.current = setTimeout(() => runCheck(next), 1100); // live check as they type
@@ -69,7 +80,7 @@ function Checkout({ onChecked }) {
 
   const applySuggestion = () => {
     const s = check.advice.suggested;
-    const next = { ...f, line1: s.line1, city: s.city, postcode: s.postcode };
+    const next = { ...f, line1: s.line1, city: s.city, state: s.state ?? f.state, postcode: s.postcode };
     setF(next);
     runCheck(next);
   };
@@ -104,9 +115,17 @@ function Checkout({ onChecked }) {
         <div><label className="label">Full name</label><input className="input" value={f.name} onChange={update('name')} /></div>
         <div><label className="label">Address line 1</label><input className="input" value={f.line1} onChange={update('line1')} placeholder="House number and street" /></div>
         <div><label className="label">Address line 2 <span className="text-stone-400">(optional)</span></label><input className="input" value={f.line2} onChange={update('line2')} placeholder="Flat, suite, building" /></div>
-        <div className="grid grid-cols-3 gap-2">
+        <div className={`grid gap-2 ${STATES[f.regionCode] ? 'grid-cols-2 md:grid-cols-4' : 'grid-cols-3'}`}>
           <div><label className="label">City</label><input className="input" value={f.city} onChange={update('city')} /></div>
-          <div><label className="label">Postcode</label><input className="input" value={f.postcode} onChange={update('postcode')} /></div>
+          {STATES[f.regionCode] && (
+            <div><label className="label">{STATE_LABEL[f.regionCode]}</label>
+              <select className="input" value={f.state || ''} onChange={update('state')}>
+                <option value="">Select…</option>
+                {STATES[f.regionCode].map((x) => <option key={x} value={x}>{x}</option>)}
+              </select>
+            </div>
+          )}
+          <div><label className="label">{postcodeLabel(f.regionCode)}</label><input className="input" value={f.postcode} onChange={update('postcode')} /></div>
           <div><label className="label">Country</label>
             <select className="input" value={f.regionCode} onChange={update('regionCode')}>
               {COUNTRIES.map(([c, n]) => <option key={c} value={c}>{n}</option>)}
@@ -136,7 +155,7 @@ function Checkout({ onChecked }) {
           {a.suggested && (
             <div className="mt-3 rounded-lg bg-white/70 p-3 text-sm">
               <p className="text-xs text-stone-500">Suggested address</p>
-              <p className="font-medium">{[a.suggested.line1, a.suggested.city, a.suggested.postcode].filter(Boolean).join(', ')}</p>
+              <p className="font-medium">{[a.suggested.line1, a.suggested.city, a.suggested.state, a.suggested.postcode].filter(Boolean).join(', ')}</p>
               <button className="btn mt-2" onClick={applySuggestion}>Use this address</button>
             </div>
           )}
@@ -177,59 +196,74 @@ function Checkout({ onChecked }) {
 
 export default function StoreDemo() {
   const [me, setMe] = useState(undefined);
-  const [last, setLast] = useState(null);
+  const [ledger, setLedger] = useState(null);
+  const [preset, setPreset] = useState(null);
   useEffect(() => {
     if (!getToken()) { setMe(null); return; }
     api('/auth/me').then(setMe).catch(() => setMe(null));
   }, []);
-  const refresh = useCallback(() => { if (getToken()) api('/auth/me').then(setMe).catch(() => {}); }, []);
+  const loadLedger = useCallback(() => {
+    if (me === undefined) return;
+    api(me ? '/me/ledger' : '/demo/store/ledger').then(setLedger).catch(() => {});
+  }, [me]);
+  useEffect(() => { loadLedger(); const t = setInterval(loadLedger, 4000); return () => clearInterval(t); }, [loadLedger]);
+  const addCard = async () => { window.location.href = (await api('/billing/setup', { body: {} })).url; };
+
+  const pct = ledger ? Math.min(100, Math.round((ledger.unbilledCents / ledger.thresholdCents) * 100)) : 0;
+  const lastCharge = ledger?.charges?.[0];
 
   return (
     <div className="space-y-6">
       <div>
         <p className="text-xs uppercase tracking-wider text-stone-500">Store demo · Stripe test mode</p>
         <h1 className="text-2xl font-semibold">Chai &amp; Co, a store using AddressFix at checkout</h1>
-        <p className="text-sm text-stone-600">Shop as a customer. Every address check runs through the real API{me ? ' on your account' : ''}, and each call shows up in the store owner's Dashboard.</p>
+        <p className="text-sm text-stone-600">Shop as a customer. Every address check runs through the real API{me ? ' on your account' : ''}: one Stripe meter event, $0.20.</p>
       </div>
 
       {me === null && (
         <div className="rounded-xl border border-sky-300 bg-sky-50 p-4 text-sm">
           You're not logged in, so this runs on a shared demo account.{' '}
           <Link href="/login" className="font-medium text-brand underline">Log in</Link> or{' '}
-          <Link href="/signup" className="font-medium text-brand underline">sign up</Link> to run it on your own account and watch the charges in your Dashboard.
+          <Link href="/signup" className="font-medium text-brand underline">sign up</Link> to run it on your own account and watch your card get charged every $1.
+        </div>
+      )}
+      {me && me.status !== 'active' && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm">
+          <span>Add a card to use the API on your account. Nothing is charged until you use it.</span>
+          <button className="btn" onClick={addCard}>Add a card ($0 today)</button>
         </div>
       )}
 
-      <div className="grid gap-6 lg:grid-cols-[1fr_320px]">
-        <Checkout onChecked={(r) => { setLast(r); refresh(); }} />
+      <div className="grid gap-6 lg:grid-cols-[1fr_340px]">
+        <Checkout onChecked={loadLedger} preset={preset} />
         <div className="space-y-4">
-          <div className="card space-y-2 text-sm">
-            <p className="font-semibold">🏪 Store owner view</p>
-            {me ? (
+          <div className="card space-y-3 text-sm">
+            <p className="font-semibold">🏪 Store owner view: Stripe billing</p>
+            <p className="text-stone-600">Running on <b>{me ? me.company || me.email : 'the shared demo account'}</b></p>
+            {ledger && (
               <>
-                <p className="text-stone-600">Running on <b>{me.company || me.email}</b></p>
-                <div className="flex justify-between"><span>API balance</span><b>{money(me.balanceCents)}</b></div>
-                <div className="flex justify-between"><span>Price per check</span><b>{money(me.unitCents)}</b></div>
+                <div className="flex justify-between"><span>Card on file</span><b className="capitalize">{ledger.card ? `${ledger.card.brand} •••• ${ledger.card.last4}` : 'none'}</b></div>
+                <div className="flex justify-between"><span>Price per check (meter)</span><b>{money(ledger.unitCents)}</b></div>
+                <div>
+                  <div className="flex justify-between"><span>Unbilled usage</span><b>{money(ledger.unbilledCents)} / {money(ledger.thresholdCents)}</b></div>
+                  <div className="mt-1 h-2 overflow-hidden rounded-full bg-stone-200"><div className="h-full rounded-full bg-brand transition-all" style={{ width: pct + '%' }} /></div>
+                  <p className="mt-1 text-xs text-stone-500">At {money(ledger.thresholdCents)} Stripe auto-charges the card (billing threshold).</p>
+                </div>
+                {lastCharge && (
+                  <div className="rounded-lg bg-emerald-50 p-2 text-xs">
+                    Last auto-charge: <b>{money(lastCharge.amountCents)}</b> · {lastCharge.status} · {new Date(lastCharge.at).toLocaleTimeString()}
+                    {lastCharge.url && <> · <a className="text-brand underline" href={lastCharge.url} target="_blank" rel="noreferrer">invoice</a></>}
+                  </div>
+                )}
               </>
-            ) : <p className="text-stone-600">Shared demo account · $0.03 per check</p>}
-            {last?.billing && (
-              <div className="rounded-lg bg-stone-50 p-2 text-xs">
-                Last check: <b className={last.billing.chargedCents ? 'text-rose-700' : 'text-emerald-700'}>{last.billing.chargedCents ? `−${money(last.billing.chargedCents)}` : '$0.00'}</b>{' '}
-                ({last.billing.note}{last.billing.note === 'Deducted from balance' ? `, ${money(last.billing.balanceCents)} left` : ''})
-              </div>
             )}
-            {me ? (
-              <Link href="/dashboard" className="btn block text-center">Open Dashboard: live API calls →</Link>
-            ) : (
-              <Link href="/signup" className="btn block text-center">Get your API key</Link>
-            )}
+            {me ? <Link href="/dashboard" className="btn block text-center">Open Dashboard →</Link> : <Link href="/signup" className="btn block text-center">Get your API key</Link>}
           </div>
-          <div className="card space-y-1 text-xs text-stone-600">
-            <p className="font-semibold text-stone-800">Try these</p>
-            <p>• <code>221b baker stret</code>: typo, so we suggest the fix</p>
-            <p>• <code>221b bjhfgyr stret</code>: street doesn't exist</p>
-            <p>• <code>baker street</code>: missing house number</p>
-            <p>• <code>10 Downing Street, SW1A 2AA</code>: looks good</p>
+          <div className="card space-y-1.5 text-xs text-stone-600">
+            <p className="font-semibold text-stone-800">Try these (click to fill)</p>
+            {PRESETS.map(([label, form]) => (
+              <button key={label} onClick={() => setPreset({ form, t: Date.now() })} className="block w-full rounded-md border border-stone-200 px-2 py-1.5 text-left hover:bg-stone-50">{label}</button>
+            ))}
           </div>
         </div>
       </div>

@@ -3,7 +3,6 @@ import mongoose from 'mongoose';
 const merchantSchema = new mongoose.Schema(
   {
     email: { type: String, required: true, unique: true, lowercase: true, trim: true },
-    emailNormalized: { type: String, index: true },
     passwordHash: { type: String, required: true },
     company: String,
     apiKey: { type: String, unique: true, index: true },
@@ -13,35 +12,16 @@ const merchantSchema = new mongoose.Schema(
     subscriptionId: String,
     status: {
       type: String,
-      enum: ['pending', 'trialing', 'active', 'past_due', 'canceled', 'blocked'],
+      enum: ['pending', 'active', 'past_due', 'canceled'],
       default: 'pending',
     },
-    trialEnd: Date,
-
-    // TrialShield signals
-    trialEligible: { type: Boolean, default: false },
-    hadTrial: { type: Boolean, default: false },
-    riskScore: { type: Number, default: 0 },
-    riskReasons: [String],
-    decision: { type: String, enum: ['trial', 'verify', 'no_trial', 'blocked'] },
-    // Verify-don't-block
-    bankVerified: { type: Boolean, default: false },
-    review: {
-      status: { type: String, enum: ['none', 'pending', 'approved', 'denied'], default: 'none' },
-      message: String,
-      at: Date,
-    },
-    abuser: { type: Boolean, default: false },
-    signupIp: { type: String, index: true },
-    deviceId: { type: String, index: true },
-    billingPlaceId: { type: String, index: true },
-    billingAddress: String,
-    cardFingerprint: { type: String, index: true },
+    // Card saved with Checkout in setup mode (nothing charged at signup)
+    paymentMethodId: String,
+    cardBrand: String,
+    cardLast4: String,
 
     usageCount: { type: Number, default: 0 },
-    creditCents: { type: Number, default: 0 },
     isDemo: { type: Boolean, default: false },
-    testCreditGranted: { type: Boolean, default: false },
   },
   { timestamps: true }
 );
@@ -84,10 +64,23 @@ const reputationSchema = new mongoose.Schema(
 
 export const Reputation = mongoose.model('Reputation', reputationSchema);
 
-// Signals an admin approved as legitimately shared (office network, family device, shared building)
-export const Trust = mongoose.model(
-  'Trust',
-  new mongoose.Schema({ type: String, value: { type: String, index: true }, note: String }, { timestamps: true })
+// Invoices Stripe raised for a merchant (threshold auto-charges + month-end), mirrored from webhooks
+export const Charge = mongoose.model(
+  'Charge',
+  new mongoose.Schema(
+    {
+      merchantId: { type: mongoose.Schema.Types.ObjectId, index: true },
+      invoiceId: { type: String, unique: true },
+      number: String,
+      amountCents: Number,
+      currency: String,
+      status: String, // paid | open | payment_failed
+      reason: String, // subscription_threshold | subscription_cycle
+      hostedUrl: String,
+      at: Date,
+    },
+    { timestamps: true }
+  )
 );
 
 // Small key/value store (e.g. Stripe webhook secret created at boot)

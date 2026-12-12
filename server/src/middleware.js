@@ -19,8 +19,8 @@ export async function requireApiKey(req, res, next) {
   if (!key) return res.status(401).json({ error: 'Missing x-api-key header' });
   const m = await Merchant.findOne({ apiKey: key });
   if (!m) return res.status(401).json({ error: 'Invalid API key' });
-  if (!['trialing', 'active'].includes(m.status))
-    return res.status(402).json({ error: `Subscription is ${m.status}. Complete checkout to use the API.` });
+  if (m.status !== 'active')
+    return res.status(402).json({ error: 'Add a card in your AddressFix dashboard to start (nothing is charged until you use the API).' });
   req.merchant = m;
   next();
 }

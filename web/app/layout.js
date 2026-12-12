@@ -4,7 +4,7 @@ import Nav from '../components/Nav';
 
 export const metadata = {
   title: 'AddressFix — ship to the right address, every time',
-  description: 'Global address correction API with abuse-proof free trials, billed by Stripe.',
+  description: 'Global address correction API. Pay as you go with Stripe Billing meters and thresholds.',
 };
 
 export default function RootLayout({ children }) {

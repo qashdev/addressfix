@@ -36,10 +36,10 @@ export default function Home() {
             One API call tells you: <b>ship it</b>, <b>ask the customer to confirm</b>, or <b>fix it</b>.
           </p>
           <div className="flex gap-3">
-            <Link href="/signup" className="btn">Start 1-month free trial</Link>
+            <Link href="/signup" className="btn">Get your API key</Link>
             <Link href="/demo" className="btn-ghost">See it in a checkout</Link>
           </div>
-          <p className="text-xs text-stone-500">Then $0.03 per validated address. Billed by Stripe, cancel anytime.</p>
+          <p className="text-xs text-stone-500">Pay as you go: $0.20 per address check. Add a card (nothing charged), Stripe auto-charges every $1 of usage.</p>
         </div>
 
         <div className="space-y-4">
@@ -61,21 +61,17 @@ export default function Home() {
         ))}
       </section>
 
-      <section className="grid gap-6 md:grid-cols-2">
-        <div className="card space-y-2">
-          <h3 className="font-semibold">Problem 1 · Bad delivery addresses</h3>
-          <p className="text-sm text-stone-600">
-            Google-grade validation plus our Ship-Readiness Score: every field marked verified, corrected,
-            missing or suspicious — so merchants know <i>before</i> they ship.
-          </p>
-        </div>
-        <div className="card space-y-2">
-          <h3 className="font-semibold">Problem 2 · Free-trial abuse</h3>
-          <p className="text-sm text-stone-600">
-            Everyone gets a month free — once. TrialShield checks email aliases, disposable inboxes, device,
-            IP, billing address and the Stripe card fingerprint before a trial is granted.
-          </p>
-        </div>
+      <section className="grid gap-6 md:grid-cols-3">
+        {[
+          ['1 · Advise, never block', 'Every field is checked: verified, corrected, missing or suspicious. The shopper gets plain advice and a one-click fix, and decides.'],
+          ['2 · Works the way your country writes addresses', 'UK streets, US ZIPs, Indian pockets, sectors, PIN codes and states, building names like "Platina Tower". Cities are checked so "MG Road" lands in the right city.'],
+          ['3 · Pay only for what you use', 'Add a card with Stripe Checkout (setup mode, nothing charged). Each check is one Stripe Billing Meter event at $0.20; a billing threshold auto-charges every $1.'],
+        ].map(([h, p]) => (
+          <div key={h} className="card space-y-2">
+            <h3 className="font-semibold">{h}</h3>
+            <p className="text-sm text-stone-600">{p}</p>
+          </div>
+        ))}
       </section>
     </div>
   );

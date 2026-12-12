@@ -20,7 +20,7 @@ export default function IntegrationDocs({ apiKey }) {
   const r = await AddressFix.validate({
     apiKey: '${key}',
     addressLines: [line1, line2],
-    locality: city, postalCode: postcode, regionCode: 'GB',
+    locality: city, administrativeArea: state, postalCode: postcode, regionCode: 'IN',
   });
   // r.score (0-100), r.advice.headline, r.advice.issues, r.advice.suggested
   showAddressAdvice(r.advice);
@@ -28,7 +28,7 @@ export default function IntegrationDocs({ apiKey }) {
     cURL: `curl -X POST ${base}/v1/validate \\
   -H "x-api-key: ${key}" \\
   -H "Content-Type: application/json" \\
-  -d '{"addressLines":["221b baker stret"],"locality":"London","postalCode":"NW1 6XE","regionCode":"GB"}'`,
+  -d '{"addressLines":["Platina Tower, MG Road"],"locality":"Gurugram","administrativeArea":"Haryana","postalCode":"122001","regionCode":"IN"}'`,
     'Node.js': `const r = await fetch('${base}/v1/validate', {
   method: 'POST',
   headers: { 'x-api-key': process.env.ADDRESSFIX_KEY, 'Content-Type': 'application/json' },
@@ -42,6 +42,7 @@ if (r.advice.level !== 'good') askCustomerToConfirm(r.advice); // never block, j
     'body'    => json_encode([
       'addressLines' => [$data['shipping_address_1'], $data['shipping_address_2']],
       'locality'     => $data['shipping_city'],
+      'administrativeArea' => $data['shipping_state'],
       'postalCode'   => $data['shipping_postcode'],
       'regionCode'   => $data['shipping_country'],
     ]),
@@ -62,7 +63,7 @@ curl -X POST ${base}/v1/feedback \\
         <p className="text-lg font-semibold">Add AddressFix to any website in 5 minutes</p>
         <p className="text-sm text-stone-600">
           One API call at checkout. Works with Shopify, WooCommerce, custom stores and mobile apps.
-          Each call costs $0.03, taken from your balance first, then free during your trial, then billed monthly through Stripe.
+          Each call is one Stripe Billing Meter event at $0.20. Stripe auto-charges your saved card every $1 of usage.
         </p>
       </div>
 
@@ -95,6 +96,7 @@ curl -X POST ${base}/v1/feedback \\
           <table className="w-full"><tbody>
             <Field name="addressLines" type="string[]">Street lines, e.g. ["221b Baker St", "Flat 2"]</Field>
             <Field name="locality" type="string">City / town</Field>
+            <Field name="administrativeArea" type="string">State / province (India, US, Canada, Australia). Name or code: Haryana or HR, California or CA</Field>
             <Field name="postalCode" type="string">Postcode / ZIP</Field>
             <Field name="regionCode" type="string">2-letter country (GB, US, IN, DE…)</Field>
             <Field name="address" type="string">Or send the whole address as one line</Field>
@@ -109,7 +111,7 @@ curl -X POST ${base}/v1/feedback \\
             <Field name="advice.issues[]" type="{kind,text}">What to fix, in plain words</Field>
             <Field name="advice.suggested" type="object|null">Corrected {'{line1, city, postcode}'} for a one-click fix</Field>
             <Field name="formattedAddress" type="string">Clean, standardised address</Field>
-            <Field name="billing" type="object">chargedCents, balanceCents, note</Field>
+            <Field name="billing" type="object">chargedCents (20 = $0.20 metered in Stripe), note</Field>
             <Field name="validationId" type="string">Use it to report the delivery outcome</Field>
           </tbody></table>
         </div>

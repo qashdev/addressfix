@@ -11,6 +11,7 @@ export function adviseCustomer(result, typed = {}) {
   const area = comp('sublocality_level_1');
   const building = comp('premise');
   const city = comp('locality') || comp('postal_town');
+  const state = comp('administrative_area_level_1');
   const pc = comp('postal_code');
   const missing = result.missing || [];
   const issues = [];
@@ -26,6 +27,8 @@ export function adviseCustomer(result, typed = {}) {
   else if (num?.status === 'unconfirmed') issues.push({ kind: 'tip', text: `We couldn't confirm house number ${num.value} on the map. Please double-check it.` });
   if (pc?.status === 'suspicious') issues.push({ kind: 'warn', text: `Your postcode doesn't match this street. Did you mean ${pc.value}?` });
   else if (missing.includes('Postcode / ZIP')) issues.push({ kind: 'error', text: 'Add your postcode / ZIP code.' });
+  if (state?.status === 'suspicious' && typed.state)
+    issues.push({ kind: 'warn', text: `This address is in ${state.value}, not ${typed.state}. Please check the state.` });
   if (city?.status === 'corrected') issues.push({ kind: 'fix', text: `Did you mean ${city.value}?` });
   if (result.history?.failed > result.history?.delivered)
     issues.push({ kind: 'warn', text: 'Deliveries to this address have failed before. Please double-check the flat or house number.' });
@@ -42,8 +45,9 @@ export function adviseCustomer(result, typed = {}) {
   }
   const newPostcode = pc?.status === 'suspicious' ? pc.value : typed.postcode || '';
   const newCity = city?.status === 'corrected' ? city.value : typed.city || '';
-  if (fixes.length || norm(newPostcode) !== norm(typed.postcode) || norm(newCity) !== norm(typed.city)) {
-    suggested = { line1, city: newCity, postcode: newPostcode };
+  const newState = state?.status === 'suspicious' && typed.state ? state.value : typed.state || '';
+  if (fixes.length || norm(newPostcode) !== norm(typed.postcode) || norm(newCity) !== norm(typed.city) || norm(newState) !== norm(typed.state)) {
+    suggested = { line1, city: newCity, state: newState, postcode: newPostcode };
   }
 
   const hasError = issues.some((i) => i.kind === 'error') || road?.status === 'suspicious' || area?.status === 'suspicious';

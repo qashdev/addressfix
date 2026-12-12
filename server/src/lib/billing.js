@@ -1,45 +1,111 @@
-import { Merchant, Validation } from '../models.js';
-
-export const UNIT_CENTS = 3; // $0.03 per address check
-export const TEST_CREDIT_CENTS = 5000; // $50 test balance every new account gets
-const AVG_FAILED_DELIVERY_CENTS = 1720; // $17.20 average cost of a failed delivery
+import { config } from '../config.js';
+import { Charge, Merchant, Validation } from '../models.js';
+import { stripe } from './stripe.js';
 
 /**
- * Charges one address check, in this order:
- *   1. prepaid / test credit  -> $0.03 deducted from the balance (mirrored as a Stripe credit grant)
- *   2. free trial             -> $0.00
- *   3. otherwise              -> $0.03 metered, billed monthly by Stripe
+ * Pay-as-you-go with Stripe Billing:
+ *   - Checkout (setup mode) saves the card. Nothing is charged at signup.
+ *   - Every address check = 1 event on the Stripe Billing Meter ($0.20 each).
+ *   - Billing threshold: as soon as unbilled usage reaches $1, Stripe invoices and charges the saved card.
  */
-export async function chargeCheck(m) {
-  const updated = await Merchant.findOneAndUpdate(
-    { _id: m._id, creditCents: { $gte: UNIT_CENTS } },
-    { $inc: { creditCents: -UNIT_CENTS } },
-    { new: true }
-  );
-  if (updated) return { unitCents: UNIT_CENTS, chargedCents: UNIT_CENTS, balanceCents: updated.creditCents, note: 'Deducted from balance' };
-  if (m.status === 'trialing') return { unitCents: UNIT_CENTS, chargedCents: 0, balanceCents: 0, note: 'Free trial' };
-  return { unitCents: UNIT_CENTS, chargedCents: UNIT_CENTS, balanceCents: 0, note: 'Billed monthly via Stripe' };
+const AVG_FAILED_DELIVERY_CENTS = 1720; // $17.20 average cost of a failed delivery
+
+export function chargeCheck() {
+  return { unitCents: config.unitCents, chargedCents: config.unitCents, note: 'Metered in Stripe' };
 }
 
-/** Every account starts with $50 of test credit so it can try the API right away. */
-export async function ensureTestCredit(m) {
-  if (m.testCreditGranted) return m;
-  const updated = await Merchant.findOneAndUpdate(
-    { _id: m._id, testCreditGranted: { $ne: true } },
-    { $inc: { creditCents: TEST_CREDIT_CENTS }, $set: { testCreditGranted: true } },
-    { new: true }
-  );
-  if (updated) {
-    const { grantCredit } = await import('./demoMerchant.js');
-    grantCredit(updated, TEST_CREDIT_CENTS);
-    return updated;
+/** Creates (or reuses) the metered subscription with a billing threshold on the saved card. */
+export async function startSubscription(m, paymentMethodId) {
+  // Pure pay-as-you-go: remove old prepaid/test credits, otherwise they absorb usage before the threshold fires
+  try {
+    const grants = await stripe.billing.creditGrants.list({ customer: m.stripeCustomerId, limit: 100 });
+    for (const g of grants.data) {
+      if (g.voided_at || (g.expires_at && g.expires_at * 1000 < Date.now())) continue;
+      await stripe.billing.creditGrants.voidGrant(g.id).catch(() => stripe.billing.creditGrants.expire(g.id).catch(() => {}));
+    }
+  } catch (e) {
+    console.error('[credit grants]', e.message);
   }
-  return Merchant.findById(m._id);
+  await stripe.customers.update(m.stripeCustomerId, { invoice_settings: { default_payment_method: paymentMethodId } });
+
+  // One live subscription per customer (meter events bill every subscription that has the meter's price)
+  const subs = await stripe.subscriptions.list({ customer: m.stripeCustomerId, status: 'all', limit: 20 });
+  let sub = subs.data.find((s) => s.id === m.subscriptionId && s.status === 'active' && !s.trial_end);
+  for (const s of subs.data) {
+    if (s.id !== sub?.id && !['canceled', 'incomplete_expired'].includes(s.status)) await stripe.subscriptions.cancel(s.id);
+  }
+  if (sub) {
+    sub = await stripe.subscriptions.update(sub.id, {
+      default_payment_method: paymentMethodId,
+      billing_thresholds: { amount_gte: config.thresholdCents, reset_billing_cycle_anchor: false },
+    });
+  } else {
+    sub = await stripe.subscriptions.create({
+      customer: m.stripeCustomerId,
+      items: [{ price: config.stripePriceId }],
+      default_payment_method: paymentMethodId,
+      billing_thresholds: { amount_gte: config.thresholdCents, reset_billing_cycle_anchor: false },
+      metadata: { merchantId: String(m._id) },
+    });
+  }
+  const pm = await stripe.paymentMethods.retrieve(paymentMethodId);
+  m.subscriptionId = sub.id;
+  m.paymentMethodId = paymentMethodId;
+  m.cardBrand = pm.card?.brand;
+  m.cardLast4 = pm.card?.last4;
+  m.status = sub.status === 'active' ? 'active' : 'pending';
+  await m.save();
+  return sub;
 }
 
-/** Live API-call ledger for a merchant: balance, totals and the latest calls. */
+/** Mirrors a Stripe invoice into our Charge collection (from webhooks or a sync). */
+export async function saveInvoice(inv) {
+  if (!inv?.customer || !inv.amount_due) return null;
+  const m = await Merchant.findOne({ stripeCustomerId: inv.customer }).lean();
+  if (!m) return null;
+  const status = inv.status === 'paid' ? 'paid' : inv.attempted && inv.status === 'open' ? 'payment_failed' : inv.status;
+  return Charge.findOneAndUpdate(
+    { invoiceId: inv.id },
+    {
+      merchantId: m._id,
+      number: inv.number,
+      amountCents: inv.amount_paid || inv.amount_due,
+      currency: inv.currency,
+      status,
+      reason: inv.billing_reason,
+      hostedUrl: inv.hosted_invoice_url,
+      at: new Date((inv.status_transitions?.paid_at || inv.created) * 1000),
+    },
+    { upsert: true, new: true }
+  );
+}
+
+/** Pulls the merchant's latest invoices straight from Stripe (source of truth). */
+export async function syncInvoices(m) {
+  if (!stripe || !m.stripeCustomerId) return;
+  const list = await stripe.invoices.list({ customer: m.stripeCustomerId, limit: 10 });
+  await Promise.all(list.data.map(saveInvoice));
+}
+
+/** Unbilled usage according to Stripe (what the next invoice would charge right now). */
+async function stripeUnbilled(m) {
+  if (!stripe || !m.subscriptionId) return null;
+  try {
+    const inv = await stripe.invoices.createPreview({ customer: m.stripeCustomerId, subscription: m.subscriptionId });
+    return inv.amount_due;
+  } catch {
+    return null;
+  }
+}
+
+/** Live API-call ledger for a merchant: Stripe billing state, totals and the latest calls. */
 export async function buildLedger(m, limit = 30) {
-  const [rows, agg] = await Promise.all([
+  const lastSync = syncCache.get(String(m._id)) || 0;
+  if (Date.now() - lastSync > 8000) {
+    syncCache.set(String(m._id), Date.now());
+    await syncInvoices(m).catch(() => {});
+  }
+  const [rows, agg, charges, stripeUnbilledCents] = await Promise.all([
     Validation.find({ merchantId: m._id }).sort({ createdAt: -1 }).limit(limit).lean(),
     Validation.aggregate([
       { $match: { merchantId: m._id } },
@@ -47,26 +113,35 @@ export async function buildLedger(m, limit = 30) {
         $group: {
           _id: null,
           checks: { $sum: 1 },
-          spentCents: { $sum: { $ifNull: ['$chargedCents', 0] } },
+          meteredCents: { $sum: { $ifNull: ['$chargedCents', 0] } },
           risky: { $sum: { $cond: [{ $in: ['$level', ['check', 'risky']] }, 1, 0] } },
           orders: { $sum: { $cond: [{ $ifNull: ['$order.id', false] }, 1, 0] } },
         },
       },
     ]),
+    Charge.find({ merchantId: m._id }).sort({ at: -1 }).limit(10).lean(),
+    stripeUnbilled(m),
   ]);
-  const t = agg[0] || { checks: 0, spentCents: 0, risky: 0, orders: 0 };
+  const t = agg[0] || { checks: 0, meteredCents: 0, risky: 0, orders: 0 };
   delete t._id;
+  const paidCents = charges.filter((c) => c.status === 'paid').reduce((s, c) => s + c.amountCents, 0);
   return {
     store: m.company,
     status: m.status,
-    unitCents: UNIT_CENTS,
-    balanceCents: m.creditCents || 0,
+    card: m.cardLast4 ? { brand: m.cardBrand, last4: m.cardLast4 } : null,
+    unitCents: config.unitCents,
+    thresholdCents: config.thresholdCents,
+    unbilledCents: stripeUnbilledCents ?? Math.max(0, t.meteredCents - paidCents), // Stripe's number when available
+    unbilledSource: stripeUnbilledCents == null ? 'local' : 'stripe',
+    paidCents,
+    charges: charges.map((c) => ({ id: c.invoiceId, number: c.number, amountCents: c.amountCents, status: c.status, reason: c.reason, url: c.hostedUrl, at: c.at })),
     totals: { ...t, savedCents: t.risky * AVG_FAILED_DELIVERY_CENTS },
     rows: rows.map((v) => ({
       id: v._id, at: v.createdAt, customer: v.customerName, typed: v.input, suggested: v.suggested,
       formatted: v.formattedAddress, score: v.score, level: v.level || (v.score >= 85 ? 'good' : v.score >= 60 ? 'check' : 'risky'),
-      issues: v.issues || [], chargedCents: v.chargedCents || 0, balanceAfterCents: v.balanceAfterCents,
-      note: v.billingNote || 'Free trial', source: v.source || 'api', outcome: v.outcome, order: v.order?.id ? v.order : null,
+      issues: v.issues || [], chargedCents: v.chargedCents || 0, note: v.billingNote || 'Metered in Stripe',
+      source: v.source || 'api', outcome: v.outcome, order: v.order?.id ? v.order : null,
     })),
   };
 }
+const syncCache = new Map();

@@ -11,7 +11,8 @@ export const config = {
   stripeWebhookSecret: process.env.STRIPE_WEBHOOK_SECRET || '',
   stripePriceId: process.env.STRIPE_PRICE_ID || '',
   meterEvent: process.env.STRIPE_METER_EVENT || 'address_validation',
-  trialDays: Number(process.env.TRIAL_DAYS || 30),
+  unitCents: Number(process.env.UNIT_CENTS || 20), // price per address check
+  thresholdCents: Number(process.env.THRESHOLD_CENTS || 100), // auto-charge the card every $1 of usage
 };
 
 export const stripeEnabled = () => config.stripeKey.startsWith('sk_');

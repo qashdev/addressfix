@@ -151,6 +151,17 @@ export function extractHouseNumber(text = '') {
   return null;
 }
 
+const US_STATES = { AL: 'Alabama', AK: 'Alaska', AZ: 'Arizona', AR: 'Arkansas', CA: 'California', CO: 'Colorado', CT: 'Connecticut', DE: 'Delaware', DC: 'District of Columbia', FL: 'Florida', GA: 'Georgia', HI: 'Hawaii', ID: 'Idaho', IL: 'Illinois', IN: 'Indiana', IA: 'Iowa', KS: 'Kansas', KY: 'Kentucky', LA: 'Louisiana', ME: 'Maine', MD: 'Maryland', MA: 'Massachusetts', MI: 'Michigan', MN: 'Minnesota', MS: 'Mississippi', MO: 'Missouri', MT: 'Montana', NE: 'Nebraska', NV: 'Nevada', NH: 'New Hampshire', NJ: 'New Jersey', NM: 'New Mexico', NY: 'New York', NC: 'North Carolina', ND: 'North Dakota', OH: 'Ohio', OK: 'Oklahoma', OR: 'Oregon', PA: 'Pennsylvania', RI: 'Rhode Island', SC: 'South Carolina', SD: 'South Dakota', TN: 'Tennessee', TX: 'Texas', UT: 'Utah', VT: 'Vermont', VA: 'Virginia', WA: 'Washington', WV: 'West Virginia', WI: 'Wisconsin', WY: 'Wyoming' };
+const IN_STATES = { AP: 'Andhra Pradesh', AR: 'Arunachal Pradesh', AS: 'Assam', BR: 'Bihar', CG: 'Chhattisgarh', CT: 'Chhattisgarh', GA: 'Goa', GJ: 'Gujarat', HR: 'Haryana', HP: 'Himachal Pradesh', JH: 'Jharkhand', KA: 'Karnataka', KL: 'Kerala', MP: 'Madhya Pradesh', MH: 'Maharashtra', MN: 'Manipur', ML: 'Meghalaya', MZ: 'Mizoram', NL: 'Nagaland', OD: 'Odisha', OR: 'Odisha', PB: 'Punjab', RJ: 'Rajasthan', SK: 'Sikkim', TN: 'Tamil Nadu', TG: 'Telangana', TS: 'Telangana', TR: 'Tripura', UP: 'Uttar Pradesh', UK: 'Uttarakhand', UT: 'Uttarakhand', WB: 'West Bengal', DL: 'Delhi', JK: 'Jammu and Kashmir', LA: 'Ladakh', CH: 'Chandigarh', PY: 'Puducherry', AN: 'Andaman and Nicobar Islands', DN: 'Dadra and Nagar Haveli and Daman and Diu', LD: 'Lakshadweep' };
+export function expandState(s, cc) {
+  const t = String(s).trim();
+  const map = String(cc || '').toUpperCase() === 'IN' ? IN_STATES : String(cc || '').toUpperCase() === 'US' ? US_STATES : null;
+  return (map && map[t.toUpperCase()]) || t;
+}
+const STATE_ALIASES = [['orissa', 'odisha'], ['nctofdelhi', 'delhi'], ['newdelhi', 'delhi'], ['pondicherry', 'puducherry'], ['uttaranchal', 'uttarakhand']];
+const stateKey = (x) => { const n = norm(x).replace(/^(state|stateof)/, ''); const a = STATE_ALIASES.find((g) => g.some((y) => n === y)); return a ? a[1] : n; };
+export const sameState = (a, b) => { const x = stateKey(a), y = stateKey(b); return x === y || x.includes(y) || y.includes(x); };
+
 const CITY_ALIASES = [['gurgaon', 'gurugram'], ['bangalore', 'bengaluru'], ['bombay', 'mumbai'], ['calcutta', 'kolkata'],
   ['madras', 'chennai'], ['poona', 'pune'], ['newdelhi', 'delhi'], ['trivandrum', 'thiruvananthapuram'], ['mysore', 'mysuru'], ['baroda', 'vadodara']];
 const cityKey = (c) => { const n = norm(c); const hit = CITY_ALIASES.find((g) => g.some((x) => n.includes(x))); return hit ? hit[1] : n; };
@@ -175,7 +186,8 @@ const POSTCODE_RE = /\b([A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}|\d{5}(?:-\d{4})?|\d{6}
 
 export async function osmValidate(address) {
   const lines = address.addressLines || [];
-  const input = [...lines, address.locality, address.postalCode].filter(Boolean).join(', ');
+  const typedState = address.administrativeArea ? expandState(address.administrativeArea, address.regionCode) : null;
+  const input = [...lines, address.locality, typedState, address.postalCode].filter(Boolean).join(', ');
   const cc = address.regionCode;
   const inputNumber = extractHouseNumber(lines[0] || '') || extractHouseNumber(lines[1] || '');
   const afterNumber = inputNumber ? input.replace(/^\s*\d+[a-z]?\b/i, '') : input;
@@ -202,6 +214,7 @@ export async function osmValidate(address) {
   // a different street that merely shares the postcode is not a "correction".
   let hit = null;
   let fallback = null;
+  let stateFallback = null;
   // Rank candidates: same postcode as typed > neighbouring postcode > no postcode > different postcode
   const pcRank = (h) => {
     const pc = h.address?.postcode;
@@ -212,6 +225,7 @@ export async function osmValidate(address) {
   let bestRank = -1;
   outer: for (const v of variants) {
     for (const h of (await search(v, cc)) || []) {
+      if (typedState && h.address?.state && !sameState(h.address.state, typedState)) { stateFallback ||= h; continue; } // wrong state
       if (!inTypedArea(h, address.locality, inputPostcode, input)) continue; // MG Road in Vijayawada != MG Road in Gurugram
       // compare names against what's in the address lines (not the City field: "Gurugram Road" != "Gurugram")
       const b = h.address?.building;
@@ -224,8 +238,9 @@ export async function osmValidate(address) {
       if (rank >= 5 || (rank === 3 && !bOk) || (!inputPostcode && hit)) break outer;
     }
   }
+  const stateWrong = !hit && !fallback && !!stateFallback; // the place exists, but in another state
   const streetMismatch = !hit && !!fallback;
-  hit ||= fallback;
+  hit ||= fallback || stateFallback;
 
   if (!hit) {
     return {
@@ -283,7 +298,8 @@ export async function osmValidate(address) {
   // Area-based addressing (India "Pocket K, Sarita Vihar", Japan blocks, etc.): the area replaces the street
   if (!a.road && a.area) add('sublocality_level_1', a.area, { level: streetMismatch ? 'UNCONFIRMED_AND_SUSPICIOUS' : 'CONFIRMED' });
   add('locality', locality, { corrected: locality && !inNorm.includes(norm(locality)) });
-  add('administrative_area_level_1', a.state, { level: 'CONFIRMED', added: true });
+  if (stateWrong) add('administrative_area_level_1', a.state, { level: 'UNCONFIRMED_AND_SUSPICIOUS' });
+  else add('administrative_area_level_1', a.state, { level: 'CONFIRMED', added: !typedState });
 
   // Postcode: conflict with customer's postcode = suspicious
   if (a.postcode) {
