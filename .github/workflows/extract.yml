@@ -12,7 +12,14 @@ jobs:
       - uses: actions/checkout@v4
       - run: |
           tar -xzf addressfix.tar.gz
-          rsync -a addressfix/ ./
+          # files deleted in this version are listed in addressfix/.removed (one repo-relative path per line)
+          if [ -f addressfix/.removed ]; then
+            while IFS= read -r p; do
+              case "$p" in ''|/*|*..*) continue ;; esac
+              rm -rf -- "./$p"
+            done < addressfix/.removed
+          fi
+          rsync -a --exclude .removed addressfix/ ./
           rm -rf addressfix
           git config user.name qashdev
           git config user.email qasirkhan9852@gmail.com
