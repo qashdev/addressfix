@@ -242,3 +242,11 @@ test('"MG" + "Bristol Chowk" in line 2 is NOT a complete address (landmark is no
   const a = adviseCustomer(r, { line1: 'MG', city: 'Gurugram', state: 'Haryana', postcode: '122001' });
   assert.notEqual(a.level, 'good', JSON.stringify(a.issues) + ' ' + a.score);
 });
+test('a 2-letter place called "MG" is not a delivery building', async () => {
+  const f = (props) => ({ geometry: { coordinates: [77.08, 28.48] }, properties: { osm_type: 'N', osm_id: 22, country: 'India', countrycode: 'IN', ...props } });
+  const mg = f({ osm_key: 'shop', type: 'house', name: 'MG', street: 'Galaxy Road', district: 'Sector 15-II', state: 'Haryana', postcode: '122001' });
+  globalThis.fetch = async () => ({ ok: true, json: async () => ({ features: [mg] }) });
+  const r = scoreAddress(await osmValidate({ addressLines: ['MG', 'Bristol Chowk, Sector 28'], locality: 'Gurugram', administrativeArea: 'Haryana', postalCode: '122001', regionCode: 'IN' }));
+  const a = adviseCustomer(r, { line1: 'MG', city: 'Gurugram', state: 'Haryana', postcode: '122001' });
+  assert.notEqual(a.level, 'good', JSON.stringify(a.issues) + ' ' + a.score);
+});

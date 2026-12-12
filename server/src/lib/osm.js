@@ -186,6 +186,9 @@ const typedHas = (input, value) => {
 // Junctions and landmarks are where you *are near*, not where a parcel is delivered
 const LANDMARK = /\b(chowk|chauraha|circle|junction|crossing|roundabout|metro|station|stop|flyover|signal|toll|gate|chowraha|tiraha|bus stand|depot)\b/i;
 
+// "MG" or "17" is not a building name; need at least 4 letters
+const realName = (n) => !!n && n.replace(/[^a-z]/gi, '').length >= 4;
+
 const CITY_ALIASES = [['gurgaon', 'gurugram'], ['bangalore', 'bengaluru'], ['bombay', 'mumbai'], ['calcutta', 'kolkata'],
   ['madras', 'chennai'], ['poona', 'pune'], ['newdelhi', 'delhi'], ['trivandrum', 'thiruvananthapuram'], ['mysore', 'mysuru'], ['baroda', 'vadodara']];
 const cityKey = (c) => { const n = norm(c); const hit = CITY_ALIASES.find((g) => g.some((x) => n.includes(x))); return hit ? hit[1] : n; };
@@ -254,7 +257,7 @@ export async function osmValidate(address) {
       // compare names against what's in the address lines (not the City field: "Gurugram Road" != "Gurugram")
       const b = h.address?.building;
       const place = h.address?.road || h.address?.areaName || h.address?.area;
-      const bOk = b && streetLooksTyped(b, lines[0] || input); // the delivery building must be in address line 1
+      const bOk = realName(b) && streetLooksTyped(b, lines[0] || input); // the delivery building must be in address line 1
       const ok = bOk || !place || streetLooksTyped(place, linesText || input);
       if (!ok) { fallback ||= h; continue; }
       const rank = pcRank(h) + (bOk ? 4 : 0); // a matched building beats a same-pincode road
@@ -300,7 +303,7 @@ export async function osmValidate(address) {
 
   // House number: OSM often lacks UK/IN house numbers -> keep the customer's, mark plausible
   let granularity = 'OTHER';
-  const buildingMatched = a.building && streetLooksTyped(a.building, lines[0] || input);
+  const buildingMatched = realName(a.building) && streetLooksTyped(a.building, lines[0] || input);
   if (buildingMatched) {
     add('premise', a.building, { corrected: !typedHas(input, a.building) });
     if (inputNumber) add('street_number', inputNumber, { level: 'UNCONFIRMED_BUT_PLAUSIBLE' });
