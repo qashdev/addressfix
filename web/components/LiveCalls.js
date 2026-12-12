@@ -65,7 +65,7 @@ export function BillingCard({ ledger, onAddCard }) {
               return (
                 <div key={c.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-stone-200 px-3 py-2 text-sm">
                   <span>
-                    <b>{money(c.amountCents)}</b> {c.reason === 'subscription_threshold' ? 'auto-charged: threshold reached' : 'monthly invoice'}
+                    <b>{money(c.amountCents)}</b> {c.reason === 'subscription_threshold' ? 'auto-charged: Stripe billing threshold' : c.reason === 'subscription_update' ? 'auto-charged: $1 reached' : 'monthly invoice'}
                     <span className="ml-2 text-xs text-stone-500">{new Date(c.at).toLocaleString()}</span>
                   </span>
                   <span className="flex items-center gap-2">

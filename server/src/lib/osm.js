@@ -162,6 +162,13 @@ const STATE_ALIASES = [['orissa', 'odisha'], ['nctofdelhi', 'delhi'], ['newdelhi
 const stateKey = (x) => { const n = norm(x).replace(/^(state|stateof)/, ''); const a = STATE_ALIASES.find((g) => g.some((y) => n === y)); return a ? a[1] : n; };
 export const sameState = (a, b) => { const x = stateKey(a), y = stateKey(b); return x === y || x.includes(y) || y.includes(x); };
 
+// "Ave NW" and "Avenue Northwest" are the same street: abbreviations are not typos
+const ABBR = { st: 'street', rd: 'road', ave: 'avenue', av: 'avenue', blvd: 'boulevard', ln: 'lane', dr: 'drive', ct: 'court', pl: 'place', sq: 'square',
+  hwy: 'highway', pkwy: 'parkway', ter: 'terrace', cres: 'crescent', nw: 'northwest', ne: 'northeast', sw: 'southwest', se: 'southeast',
+  n: 'north', s: 'south', e: 'east', w: 'west', mg: 'mahatmagandhi', nagar: 'nagar', sec: 'sector', ph: 'phase' };
+const abbrNorm = (x = '') => String(x).toLowerCase().normalize('NFKD').replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter(Boolean).map((w) => ABBR[w] || w).join('');
+const typedHas = (input, value) => norm(input).includes(norm(value)) || abbrNorm(input).includes(abbrNorm(value));
+
 const CITY_ALIASES = [['gurgaon', 'gurugram'], ['bangalore', 'bengaluru'], ['bombay', 'mumbai'], ['calcutta', 'kolkata'],
   ['madras', 'chennai'], ['poona', 'pune'], ['newdelhi', 'delhi'], ['trivandrum', 'thiruvananthapuram'], ['mysore', 'mysuru'], ['baroda', 'vadodara']];
 const cityKey = (c) => { const n = norm(c); const hit = CITY_ALIASES.find((g) => g.some((x) => n.includes(x))); return hit ? hit[1] : n; };
@@ -294,7 +301,7 @@ export async function osmValidate(address) {
   // Road: if the customer's text didn't contain it exactly -> it's a correction
   if (buildingMatched && a.road) add('route', a.road, { level: 'CONFIRMED', added: !inNorm.includes(norm(a.road)) });
   else if (a.road && streetMismatch) add('route', a.road, { level: 'UNCONFIRMED_AND_SUSPICIOUS' });
-  else if (a.road) add('route', a.road, { corrected: !inNorm.includes(norm(a.road)) });
+  else if (a.road) add('route', a.road, { corrected: !typedHas(input, a.road) });
   // Area-based addressing (India "Pocket K, Sarita Vihar", Japan blocks, etc.): the area replaces the street
   if (!a.road && a.area) add('sublocality_level_1', a.area, { level: streetMismatch ? 'UNCONFIRMED_AND_SUSPICIOUS' : 'CONFIRMED' });
   add('locality', locality, { corrected: locality && !inNorm.includes(norm(locality)) });

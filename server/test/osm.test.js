@@ -210,3 +210,11 @@ test('State: right state passes, wrong state is flagged with the real state', as
   assert.equal(badA.suggested.state, 'Haryana');
   assert.notEqual(badA.level, 'good');
 });
+test('abbreviations are not typos: "Ave NW" == "Avenue Northwest"', async () => {
+  const wh = [{ osm_type: 'way', osm_id: 9, lat: '38.89', lon: '-77.03', address: { house_number: '1600', road: 'Pennsylvania Avenue Northwest', city: 'Washington', state: 'District of Columbia', postcode: '20500', country: 'United States' } }];
+  stub(() => wh);
+  const r = scoreAddress(await osmValidate({ addressLines: ['1600 Pennsylvania Ave NW'], locality: 'Washington', postalCode: '20500' }));
+  const a = adviseCustomer(r, { line1: '1600 Pennsylvania Ave NW', city: 'Washington', postcode: '20500' });
+  assert.ok(!a.issues.some((i) => /Did you mean/.test(i.text)), JSON.stringify(a.issues));
+  assert.equal(a.level, 'good');
+});

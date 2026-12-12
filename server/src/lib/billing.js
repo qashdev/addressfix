@@ -98,8 +98,9 @@ export async function saveInvoice(inv) {
  * Stripe creates threshold invoices as drafts and would wait ~1 hour before charging.
  * We finalize and charge them immediately, so the card is charged the moment $1 of usage is reached.
  */
+const AUTO_REASONS = ['subscription_threshold', 'subscription_update'];
 export async function collectThresholdInvoice(inv) {
-  if (!stripe || inv?.billing_reason !== 'subscription_threshold') return inv;
+  if (!stripe || !AUTO_REASONS.includes(inv?.billing_reason) || !inv.amount_due) return inv;
   try {
     if (inv.status === 'draft') inv = await stripe.invoices.finalizeInvoice(inv.id, { auto_advance: true });
     if (inv.status === 'open') inv = await stripe.invoices.pay(inv.id, { off_session: true });
@@ -128,6 +129,27 @@ async function stripeUnbilled(m) {
   }
 }
 
+/**
+ * Safety net: Stripe evaluates billing thresholds on its own schedule (we measured ~4 min to 10+ min).
+ * If Stripe's own unbilled amount has stayed >= the threshold for 60s with no invoice, bill it now
+ * (reset the billing cycle anchor -> Stripe invoices the metered usage immediately; we then charge it).
+ */
+const overSince = new Map();
+async function enforceThreshold(m, unbilledCents) {
+  const key = String(m._id);
+  if (!stripe || !m.subscriptionId || unbilledCents == null || unbilledCents < config.thresholdCents) return overSince.delete(key);
+  if (!overSince.has(key)) return overSince.set(key, Date.now());
+  if (Date.now() - overSince.get(key) < 60000) return;
+  overSince.set(key, Date.now() + 120000); // don't fire again for a while
+  try {
+    await stripe.subscriptions.update(m.subscriptionId, { billing_cycle_anchor: 'now', proration_behavior: 'none' });
+    syncCache.delete(key);
+    await syncInvoices(m);
+  } catch (e) {
+    console.error('[threshold safety net]', e.message);
+  }
+}
+
 /** Live API-call ledger for a merchant: Stripe billing state, totals and the latest calls. */
 export async function buildLedger(m, limit = 30) {
   const lastSync = syncCache.get(String(m._id)) || 0;
@@ -152,6 +174,7 @@ export async function buildLedger(m, limit = 30) {
     Charge.find({ merchantId: m._id }).sort({ at: -1 }).limit(10).lean(),
     stripeUnbilled(m),
   ]);
+  enforceThreshold(m, stripeUnbilledCents).catch(() => {});
   const t = agg[0] || { checks: 0, meteredCents: 0, risky: 0, orders: 0 };
   delete t._id;
   const paidCents = charges.filter((c) => c.status === 'paid').reduce((s, c) => s + c.amountCents, 0);
