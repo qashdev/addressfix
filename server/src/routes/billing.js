@@ -4,7 +4,7 @@ import { config } from '../config.js';
 import { Merchant } from '../models.js';
 import { stripe } from '../lib/stripe.js';
 import { requireUser } from '../middleware.js';
-import { saveInvoice, startSubscription } from '../lib/billing.js';
+import { collectThresholdInvoice, saveInvoice, startSubscription } from '../lib/billing.js';
 
 const r = Router();
 
@@ -52,7 +52,8 @@ r.post('/webhooks/stripe', express.raw({ type: 'application/json' }), async (req
   try {
     const obj = event.data.object;
     if (event.type === 'checkout.session.completed' && obj.mode === 'setup') await finalizeSetup(obj);
-    if (event.type.startsWith('invoice.')) await saveInvoice(obj); // threshold auto-charges show up live in the Dashboard
+    if (event.type === 'invoice.created') await saveInvoice(await collectThresholdInvoice(obj)); // charge the card right away
+    else if (event.type.startsWith('invoice.')) await saveInvoice(obj); // auto-charges show up live in the Dashboard
     if (['customer.subscription.updated', 'customer.subscription.deleted'].includes(event.type)) {
       await Merchant.updateOne({ subscriptionId: obj.id }, { status: mapStatus(obj.status) });
     }

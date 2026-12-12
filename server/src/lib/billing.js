@@ -80,11 +80,27 @@ export async function saveInvoice(inv) {
   );
 }
 
+/**
+ * Stripe creates threshold invoices as drafts and would wait ~1 hour before charging.
+ * We finalize and charge them immediately, so the card is charged the moment $1 of usage is reached.
+ */
+export async function collectThresholdInvoice(inv) {
+  if (!stripe || inv?.billing_reason !== 'subscription_threshold') return inv;
+  try {
+    if (inv.status === 'draft') inv = await stripe.invoices.finalizeInvoice(inv.id, { auto_advance: true });
+    if (inv.status === 'open') inv = await stripe.invoices.pay(inv.id, { off_session: true });
+  } catch (e) {
+    console.error('[threshold invoice]', inv.id, e.message);
+    inv = await stripe.invoices.retrieve(inv.id).catch(() => inv);
+  }
+  return inv;
+}
+
 /** Pulls the merchant's latest invoices straight from Stripe (source of truth). */
 export async function syncInvoices(m) {
   if (!stripe || !m.stripeCustomerId) return;
   const list = await stripe.invoices.list({ customer: m.stripeCustomerId, limit: 10 });
-  await Promise.all(list.data.map(saveInvoice));
+  await Promise.all(list.data.map(async (inv) => saveInvoice(await collectThresholdInvoice(inv))));
 }
 
 /** Unbilled usage according to Stripe (what the next invoice would charge right now). */
