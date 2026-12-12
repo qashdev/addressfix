@@ -55,7 +55,8 @@ function mapPhoton(f) {
       road: p.street || (p.type === 'street' ? p.name : undefined),
       area: area || undefined,
       areaName: isArea ? p.name : undefined,
-      building: p.type === 'house' && p.name && !p.housenumber && !['railway', 'public_transport', 'highway', 'landuse', 'leisure', 'natural', 'place', 'boundary', 'waterway'].includes(p.osm_key) ? p.name : undefined,
+      building: p.type === 'house' && p.name && !p.housenumber && !LANDMARK.test(p.name) &&
+        !['railway', 'public_transport', 'highway', 'landuse', 'leisure', 'natural', 'place', 'boundary', 'waterway', 'junction'].includes(p.osm_key) ? p.name : undefined,
       sublocality: !isArea ? [p.locality, p.district].filter(Boolean).join(', ') || undefined : undefined,
       city: p.city || (['city', 'town', 'village'].includes(p.type) ? p.name : undefined) || p.county || (isArea ? p.state : p.district),
       places: [p.city, p.county, p.district, p.locality, p.state, p.name].filter(Boolean),
@@ -182,6 +183,9 @@ const typedHas = (input, value) => {
   return true;
 };
 
+// Junctions and landmarks are where you *are near*, not where a parcel is delivered
+const LANDMARK = /\b(chowk|chauraha|circle|junction|crossing|roundabout|metro|station|stop|flyover|signal|toll|gate|chowraha|tiraha|bus stand|depot)\b/i;
+
 const CITY_ALIASES = [['gurgaon', 'gurugram'], ['bangalore', 'bengaluru'], ['bombay', 'mumbai'], ['calcutta', 'kolkata'],
   ['madras', 'chennai'], ['poona', 'pune'], ['newdelhi', 'delhi'], ['trivandrum', 'thiruvananthapuram'], ['mysore', 'mysuru'], ['baroda', 'vadodara']];
 const cityKey = (c) => { const n = norm(c); const hit = CITY_ALIASES.find((g) => g.some((x) => n.includes(x))); return hit ? hit[1] : n; };
@@ -250,7 +254,7 @@ export async function osmValidate(address) {
       // compare names against what's in the address lines (not the City field: "Gurugram Road" != "Gurugram")
       const b = h.address?.building;
       const place = h.address?.road || h.address?.areaName || h.address?.area;
-      const bOk = b && streetLooksTyped(b, linesText || input);
+      const bOk = b && streetLooksTyped(b, lines[0] || input); // the delivery building must be in address line 1
       const ok = bOk || !place || streetLooksTyped(place, linesText || input);
       if (!ok) { fallback ||= h; continue; }
       const rank = pcRank(h) + (bOk ? 4 : 0); // a matched building beats a same-pincode road
@@ -296,7 +300,7 @@ export async function osmValidate(address) {
 
   // House number: OSM often lacks UK/IN house numbers -> keep the customer's, mark plausible
   let granularity = 'OTHER';
-  const buildingMatched = a.building && streetLooksTyped(a.building, input);
+  const buildingMatched = a.building && streetLooksTyped(a.building, lines[0] || input);
   if (buildingMatched) {
     add('premise', a.building, { corrected: !typedHas(input, a.building) });
     if (inputNumber) add('street_number', inputNumber, { level: 'UNCONFIRMED_BUT_PLAUSIBLE' });

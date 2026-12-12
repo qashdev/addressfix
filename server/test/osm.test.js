@@ -234,3 +234,11 @@ test('area typo is flagged with a fix; "Block A" == "A-Block" is not a typo', as
   assert.equal(a.suggested.line1, 'Connaught Place, Block A');
   assert.ok(a.score < 85, 'score ' + a.score);
 });
+test('"MG" + "Bristol Chowk" in line 2 is NOT a complete address (landmark is not the delivery building)', async () => {
+  const f = (props) => ({ geometry: { coordinates: [77.08, 28.48] }, properties: { osm_type: 'N', osm_id: 21, country: 'India', countrycode: 'IN', ...props } });
+  const chowk = f({ osm_key: 'amenity', type: 'house', name: 'Bristol Chowk', street: 'Link to Faridabad Road', district: 'Sector 26', county: 'Gurugram', state: 'Haryana', postcode: '122002' });
+  globalThis.fetch = async () => ({ ok: true, json: async () => ({ features: [chowk] }) });
+  const r = scoreAddress(await osmValidate({ addressLines: ['MG', 'Bristol Chowk, Sector 28'], locality: 'Gurugram', administrativeArea: 'Haryana', postalCode: '122001', regionCode: 'IN' }));
+  const a = adviseCustomer(r, { line1: 'MG', city: 'Gurugram', state: 'Haryana', postcode: '122001' });
+  assert.notEqual(a.level, 'good', JSON.stringify(a.issues) + ' ' + a.score);
+});
